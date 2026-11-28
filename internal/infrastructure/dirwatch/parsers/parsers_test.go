@@ -613,20 +613,124 @@ func TestExtractTrunkRecorderReadsTheCarriersAndRadiosTheSidecarNames(t *testing
 		t.Errorf("the second carrier is %#v, want a carrier of zero and a negative position to be read as nothing", second)
 	}
 
-	if len(extracted.Call.Units) != 2 {
-		t.Fatalf("the call units are %#v, want both entries the sidecar names", extracted.Call.Units)
+	if len(extracted.Call.Units) != 1 {
+		t.Fatalf("the call units are %#v, want the one entry the sidecar named a radio under", extracted.Call.Units)
 	}
 
 	if extracted.Call.Units[0].UnitRef != 6789 || extracted.Call.Units[0].Offset != 0.5 {
 		t.Errorf("the first unit is %#v, want the radio and the moment it spoke", extracted.Call.Units[0])
 	}
 
-	if extracted.Call.Units[1].UnitRef != 0 || extracted.Call.Units[1].Offset != 0 {
-		t.Errorf("the second unit is %#v, want a radio of zero and a negative position to be read as nothing", extracted.Call.Units[1])
-	}
-
 	if len(extracted.Call.PatchTalkgroupRefs) != 1 || extracted.Call.PatchTalkgroupRefs[0] != 1514001 {
 		t.Errorf("the patched talkgroups are %#v, want the one the sidecar names and a zero left out", extracted.Call.PatchTalkgroupRefs)
+	}
+}
+
+// TestExtractTrunkRecorderSidecarNamesEachRadioUnderEveryKeyAnUploaderWrites: a sidecar names the
+// radios it heard under whichever key the recorder that wrote it uses, and a name beside the
+// reference is what lets the receiving server call the radio by name.
+func TestExtractTrunkRecorderSidecarNamesEachRadioUnderEveryKeyAnUploaderWrites(t *testing.T) {
+	watch := domain.NewDirwatch()
+	watch.Kind = domain.DirwatchTypeTrunkRecorder
+
+	directory := t.TempDir()
+
+	sidecar := filepath.Join(directory, "call.json")
+
+	if err := os.WriteFile(filepath.Join(directory, "call.wav"), recording, 0o644); err != nil {
+		t.Fatalf("writing the recording: %v", err)
+	}
+
+	if err := os.WriteFile(sidecar, []byte(`{
+		"short_name": "Grand Metro",
+		"talkgroup": 1514000,
+		"srcList": [
+			{"pos": 0.5, "src": 6789, "tag": "Mobile 8"},
+			{"pos": 1.5, "unitRef": 6790, "label": "Dispatch 12"},
+			{"pos": 2.5, "unit": 6791, "name": "Console 3"},
+			6792,
+			{"pos": 3.5, "src": 6793}
+		],
+		"timestamp": 1791288000000
+	}`), 0o644); err != nil {
+		t.Fatalf("writing the sidecar: %v", err)
+	}
+
+	extracted, _, err := extractWith(t, newParsers(configuredSystems()), watch, sidecar)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	want := []domain.CallUnit{
+		{Offset: 0.5, UnitRef: 6789},
+		{Offset: 1.5, UnitRef: 6790},
+		{Offset: 2.5, UnitRef: 6791},
+		{Offset: 0, UnitRef: 6792},
+		{Offset: 3.5, UnitRef: 6793},
+	}
+
+	if len(extracted.Call.Units) != len(want) {
+		t.Fatalf("the call units are %#v, want one for every entry the sidecar names", extracted.Call.Units)
+	}
+
+	for i, unit := range extracted.Call.Units {
+		if unit.Offset != want[i].Offset || unit.UnitRef != want[i].UnitRef {
+			t.Errorf("the %d unit is %#v, want %#v: the reference stands under src, unitRef, or unit, and a bare number is a reference on its own", i, unit, want[i])
+		}
+	}
+
+	refs := extracted.Call.Meta.UnitRefs
+	labels := extracted.Call.Meta.UnitLabels
+
+	if len(refs) != 3 || len(labels) != 3 {
+		t.Fatalf("the call claims the units %#v labelled %#v, want the three radios the sidecar named beside their references", refs, labels)
+	}
+
+	for i := range refs {
+		if refs[i] != want[i].UnitRef || labels[i] != []string{"Mobile 8", "Dispatch 12", "Console 3"}[i] {
+			t.Errorf("the %d claimed unit is %d labelled %q, want %d labelled %q", i, refs[i], labels[i], want[i].UnitRef, []string{"Mobile 8", "Dispatch 12", "Console 3"}[i])
+		}
+	}
+}
+
+// TestExtractTrunkRecorderSidecarEntryNamingNoRadioFilesNoUnit: a sidecar entry that names no
+// reference names no radio, and storing one files a radio numbered 0 in the call's history.
+func TestExtractTrunkRecorderSidecarEntryNamingNoRadioFilesNoUnit(t *testing.T) {
+	watch := domain.NewDirwatch()
+	watch.Kind = domain.DirwatchTypeTrunkRecorder
+
+	directory := t.TempDir()
+
+	sidecar := filepath.Join(directory, "call.json")
+
+	if err := os.WriteFile(filepath.Join(directory, "call.wav"), recording, 0o644); err != nil {
+		t.Fatalf("writing the recording: %v", err)
+	}
+
+	if err := os.WriteFile(sidecar, []byte(`{
+		"short_name": "Grand Metro",
+		"talkgroup": 1514000,
+		"srcList": [
+			{"pos": -1, "src": 0},
+			{},
+			{"pos": 1.5, "src": 6794}
+		],
+		"timestamp": 1791288000000
+	}`), 0o644); err != nil {
+		t.Fatalf("writing the sidecar: %v", err)
+	}
+
+	extracted, _, err := extractWith(t, newParsers(configuredSystems()), watch, sidecar)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	if len(extracted.Call.Units) != 1 {
+		t.Fatalf("the call units are %#v, want only the entry the sidecar named a radio under", extracted.Call.Units)
+	}
+
+	if unit := extracted.Call.Units[0]; unit.UnitRef != 6794 || unit.Offset != 1.5 {
+		t.Errorf("the call unit is %#v, want the radio the sidecar named and the moment it spoke", unit)
 	}
 }
 

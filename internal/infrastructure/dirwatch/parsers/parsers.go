@@ -532,22 +532,13 @@ func (parsers *Parsers) applyTrunkRecorder(call *domain.Call, sidecar []byte) er
 
 	if list, ok := m["srcList"].([]any); ok {
 		for _, item := range list {
-			unit := domain.CallUnit{}
-
-			entry, ok := item.(map[string]any)
+			unit, label, ok := readUnitEntry(item)
 			if !ok {
 				continue
 			}
 
-			if offset, ok := entry["pos"].(float64); ok && offset >= 0 {
-				unit.Offset = float32(offset)
-			}
-
-			if source, ok := entry["src"].(float64); ok && source > 0 {
-				unit.UnitRef = uint(source)
-			}
-
 			call.Units = append(call.Units, unit)
+			appendUnitMetadata(call, unit.UnitRef, label)
 		}
 	}
 
