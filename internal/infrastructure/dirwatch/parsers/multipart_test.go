@@ -230,6 +230,97 @@ func TestApplyMultipartMalformedUnitLabelsDoNotBreakHistory(t *testing.T) {
 	}
 }
 
+// TestApplyMultipartUnitEntryNamingNoReferenceStoresNoUnit: a list entry that names no radio
+// carries no radio. Every entry here is one a real uploader writes or the upload endpoint
+// documents, and each stands for a call whose history gains a radio numbered 0 today.
+func TestApplyMultipartUnitEntryNamingNoReferenceStoresNoUnit(t *testing.T) {
+	entries := []string{
+		`{"pos":1.5}`,
+		`{}`,
+		`{"Id":8,"CallId":42,"Offset":0.5,"UnitRef":6789}`,
+	}
+
+	for _, field := range []string{"units", "sources"} {
+		for _, entry := range entries {
+			call := applyUploadFields(t, domain.NewCall(),
+				[2]string{field, "[" + entry + "]"},
+			)
+
+			if len(call.Units) != 0 {
+				t.Errorf("posted as %s, the entry %s files %d units %#v, want no unit at all",
+					field, entry, len(call.Units), call.Units)
+			}
+
+			if len(call.Meta.UnitRefs) != 0 || len(call.Meta.UnitLabels) != 0 {
+				t.Errorf("posted as %s, the entry %s claims references %#v labels %#v, want nothing claimed",
+					field, entry, call.Meta.UnitRefs, call.Meta.UnitLabels)
+			}
+		}
+	}
+}
+
+// TestApplyMultipartEveryUnitEntrySpellingAnswersTheSameUnit: the product has published one
+// shape and earlier releases wrote another, and the same radio heard at the same instant must
+// file the same unit whichever name an uploader wrote it under.
+func TestApplyMultipartEveryUnitEntrySpellingAnswersTheSameUnit(t *testing.T) {
+	entries := []struct {
+		entry  string
+		offset float32
+		label  string
+	}{
+		{`{"id":6789,"label":"Mobile 8","offset":0.5}`, 0.5, "Mobile 8"},
+		{`{"unitRef":6789,"label":"Mobile 8","offset":0.5}`, 0.5, "Mobile 8"},
+		{`{"unit":6789,"name":"Mobile 8","pos":0.5}`, 0.5, "Mobile 8"},
+		{`{"src":6789,"tag":"Mobile 8","pos":0.5}`, 0.5, "Mobile 8"},
+		{`{"src":6789,"name":"Mobile 8","pos":0.5}`, 0.5, "Mobile 8"},
+		{`6789`, 0, ""},
+	}
+
+	for _, field := range []string{"units", "sources"} {
+		for _, test := range entries {
+			call := applyUploadFields(t, domain.NewCall(),
+				[2]string{field, "[" + test.entry + "]"},
+			)
+
+			if len(call.Units) != 1 {
+				t.Fatalf("posted as %s, the entry %s files %d units %#v, want one unit",
+					field, test.entry, len(call.Units), call.Units)
+			}
+
+			unit := call.Units[0]
+
+			if unit.UnitRef != 6789 {
+				t.Errorf("posted as %s, the entry %s files reference %d, want 6789",
+					field, test.entry, unit.UnitRef)
+			}
+
+			if unit.Offset != test.offset {
+				t.Errorf("posted as %s, the entry %s files position %v, want %v",
+					field, test.entry, unit.Offset, test.offset)
+			}
+
+			if test.label == "" {
+				if len(call.Meta.UnitRefs) != 0 || len(call.Meta.UnitLabels) != 0 {
+					t.Errorf("posted as %s, the entry %s claims %#v %#v, want no name for a bare reference",
+						field, test.entry, call.Meta.UnitRefs, call.Meta.UnitLabels)
+				}
+
+				continue
+			}
+
+			if len(call.Meta.UnitRefs) != 1 || call.Meta.UnitRefs[0] != 6789 {
+				t.Errorf("posted as %s, the entry %s claims the references %#v, want 6789",
+					field, test.entry, call.Meta.UnitRefs)
+			}
+
+			if len(call.Meta.UnitLabels) != 1 || call.Meta.UnitLabels[0] != test.label {
+				t.Errorf("posted as %s, the entry %s claims the labels %#v, want %q",
+					field, test.entry, call.Meta.UnitLabels, test.label)
+			}
+		}
+	}
+}
+
 // TestApplyMultipartLegacySourceAndSourcesRemainCompatible: the pre-v7
 // source and sources fields are still read, and record their units the
 // way the current fields do.

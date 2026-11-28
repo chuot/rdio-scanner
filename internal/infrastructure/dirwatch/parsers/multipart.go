@@ -181,24 +181,13 @@ func ApplyMultipart(part *multipart.Part, data []byte, call domain.Call) (domain
 		}
 
 		for _, item := range list {
-			unit := domain.CallUnit{}
-
-			entry, ok := item.(map[string]any)
-			if ok {
-				if offset, ok := entry["pos"].(float64); ok && offset >= 0 {
-					unit.Offset = float32(offset)
-				}
-
-				if source, ok := entry["src"].(float64); ok && source > 0 {
-					unit.UnitRef = uint(source)
-				}
-
-				if label, ok := entry["tag"].(string); ok {
-					appendUnitMetadata(&call, unit.UnitRef, label)
-				}
+			unit, label, ok := readUnitEntry(item)
+			if !ok {
+				continue
 			}
 
 			call.Units = append(call.Units, unit)
+			appendUnitMetadata(&call, unit.UnitRef, label)
 		}
 
 	case "system":
@@ -267,28 +256,70 @@ func ApplyMultipart(part *multipart.Part, data []byte, call domain.Call) (domain
 		}
 
 		for _, item := range list {
-			unit := domain.CallUnit{}
-
-			entry, ok := item.(map[string]any)
-			if ok {
-				if ref, ok := entry["id"].(float64); ok && ref > 0 {
-					unit.UnitRef = uint(ref)
-				}
-
-				if label, ok := entry["label"].(string); ok {
-					appendUnitMetadata(&call, unit.UnitRef, label)
-				}
-
-				if offset, ok := entry["offset"].(float64); ok && offset >= 0 {
-					unit.Offset = float32(offset)
-				}
+			unit, label, ok := readUnitEntry(item)
+			if !ok {
+				continue
 			}
 
 			call.Units = append(call.Units, unit)
+			appendUnitMetadata(&call, unit.UnitRef, label)
 		}
 	}
 
 	return call, warning
+}
+
+// readUnitEntry reads one entry of a unit list. The reference stands under
+// whichever name the uploader wrote it under — the one the upload endpoint
+// documents, or the one an earlier release and a trunk recorder wrote —
+// the unit's name beside it, and the position the recording heard it at.
+// A bare number is a reference on its own. An entry that names no
+// reference names no unit: storing one would file a radio numbered 0 in
+// the call's history, which a listener reads as a missing unit number, and
+// a call that claimed its references keeps its fall back to them.
+func readUnitEntry(item any) (unit domain.CallUnit, label string, ok bool) {
+	switch entry := item.(type) {
+	case map[string]any:
+		unit.UnitRef = uint(unitNumber(entry, "unitRef", "unit", "src", "id"))
+		unit.Offset = float32(unitNumber(entry, "offset", "pos"))
+		label = unitLabel(entry, "label", "tag", "name")
+
+	case float64:
+		if entry > 0 {
+			unit.UnitRef = uint(entry)
+		}
+	}
+
+	if unit.UnitRef == 0 {
+		return domain.CallUnit{}, "", false
+	}
+
+	return unit, label, true
+}
+
+// unitNumber reads the first of the named keys that holds a positive
+// number: a reference that is zero, negative, or not a number names
+// nothing, and a position below zero stores as no position.
+func unitNumber(entry map[string]any, names ...string) float64 {
+	for _, name := range names {
+		if value, ok := entry[name].(float64); ok && value > 0 {
+			return value
+		}
+	}
+
+	return 0
+}
+
+// unitLabel reads the first of the named keys that holds a name: a key
+// that names nothing, or names an empty name, names no unit.
+func unitLabel(entry map[string]any, names ...string) string {
+	for _, name := range names {
+		if value, ok := entry[name].(string); ok && len(value) > 0 {
+			return value
+		}
+	}
+
+	return ""
 }
 
 // appendUnitMetadata pairs a unit's label with the reference it
