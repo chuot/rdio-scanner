@@ -468,3 +468,61 @@ func TestTheVersionEightEntrySaysAServerThatCannotWriteItsDatabaseNamesIt(t *tes
 			"database says, not one line per shape it meets", found, group)
 	}
 }
+
+// a forwarding pair is two servers an operator configured to hand calls to one another, and the entry that
+// speaks of it has to say what each end now does, what an operator has to install on each, and what the
+// change does not reach: a call stored before the build keeps whatever it stored.
+func TestTheVersionEightEntrySaysAForwardedCallNamesItsUnits(t *testing.T) {
+	section := versionEightSection(t)
+
+	const group = "Getting audio in"
+
+	entries := regexp.MustCompile(`(?m)^- .*`).FindAllString(versionEightGroup(t, section, group), -1)
+
+	if len(entries) == 0 {
+		t.Fatalf("the group %q carries no entry to read", group)
+	}
+
+	// The listening page's own wording is what an operator searched for before this
+	// change, so the entry carries it as the symptom and not as a paraphrase.
+	want := []string{
+		"names the radios",
+		"measured",
+		"sending server",
+		"receiving server",
+		"both ends need this build",
+		"version 6.6.3",
+		"not repaired",
+		"uid: 0",
+		"chapter 10",
+	}
+
+	found := 0
+
+	for _, entry := range entries {
+		lowered := strings.ToLower(entry)
+
+		if !strings.Contains(lowered, "forwards") {
+			continue
+		}
+
+		found++
+
+		for _, phrase := range want {
+			if !strings.Contains(lowered, strings.ToLower(phrase)) {
+				t.Errorf("the group %q does not state %q on the line that names the forwarded call: %q",
+					group, phrase, strings.TrimSpace(entry))
+			}
+		}
+	}
+
+	if found == 0 {
+		t.Errorf("the group %q carries no entry about a call one server forwards to another, so the operator "+
+			"running a forwarding pair has nothing to search for", group)
+	}
+
+	if found > 1 {
+		t.Errorf("%d entries of the group %q name a forwarded call: one line says what a re-posted call carries, "+
+			"not one line per half of the pair", found, group)
+	}
+}
