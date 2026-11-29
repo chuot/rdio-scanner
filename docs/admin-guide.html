@@ -2042,7 +2042,7 @@ bcrypt_cost = 12</code></pre>
       <tr><td><code>talkgroupGroup</code>, <code>talkgroupGroups</code></td><td>The group labels for a talkgroup auto populate creates</td></tr>
       <tr><td><code>talkgroupTag</code></td><td>The tag label for a talkgroup auto populate creates</td></tr>
       <tr><td><code>frequency</code>, <code>frequencies</code></td><td>One frequency, or a JSON list of them with <code>freq</code>, <code>dbm</code>, <code>pos</code>, <code>errorCount</code>, and <code>spikeCount</code></td></tr>
-      <tr><td><code>source</code>, <code>units</code></td><td>The unit identifier, or a JSON list of units with their offsets</td></tr>
+      <tr><td><code>unit</code>, <code>units</code>, <code>source</code>, <code>sources</code></td><td>The radio or radios the call was heard on: one identifier, or a JSON list of them. One entry names its identifier under <code>unitRef</code>, <code>unit</code>, <code>src</code>, or <code>id</code>; how far into the recording it spoke, under <code>offset</code> or <code>pos</code>; and what it is called, under <code>label</code>, <code>tag</code>, or <code>name</code>. A bare number is an identifier on its own. An entry that names no identifier files nothing, so a call never stores a radio numbered 0.</td></tr>
       <tr><td><code>patches</code>, <code>patched_talkgroups</code></td><td>The talkgroup identifiers patched into this call</td></tr>
       <tr><td><code>channelType</code></td><td><code>trunked</code> or <code>conventional</code>. Shown on the live frame for a call happening now; nothing else acts on it.</td></tr>
     </tbody>

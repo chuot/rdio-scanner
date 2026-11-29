@@ -2486,7 +2486,7 @@ func TestTheGuideNamesTheTwoGenerateControlsAndWhatTheyWrite(t *testing.T) {
 	}
 
 	if strings.Contains(plainCode, "@") {
-		t.Errorf("the guide's Code row carries an @, and the alphabet the server accepts has none: an operator who reads "+
+		t.Errorf("the guide's Code row carries an @, and the alphabet the server accepts has none: an operator who reads " +
 			"that a code may carry one writes a code the server refuses")
 	}
 
@@ -2669,5 +2669,58 @@ func TestTheGuideSaysTheMaskCheckIsTheStringTheWatcherCompiles(t *testing.T) {
 		}
 
 		at = found
+	}
+}
+
+// TestTheGuideSaysWhatAnUploadNamesItsRadiosAndChannelsUnder holds the upload field table to what
+// the upload reader actually fills a call from: the part names it takes, the names one entry of a
+// list may use, and the fact that an entry naming no radio identifier files no radio.
+func TestTheGuideSaysWhatAnUploadNamesItsRadiosAndChannelsUnder(t *testing.T) {
+	table := tableWithCaption(t, guidePath(t), "The fields <code>/api/call-upload</code> reads")
+
+	rows := []struct {
+		field  string
+		need   []string
+		banRaw []string
+	}{
+		{
+			field: "<code>unit</code>, <code>units</code>, <code>source</code>, <code>sources</code>",
+			need: []string{
+				"heard on", "unitRef", "src", "offset", "pos", "label", "tag", "name",
+				"bare number", "names no identifier", "numbered 0",
+			},
+			banRaw: nil,
+		},
+		{
+			field:  "<code>frequency</code>, <code>frequencies</code>",
+			need:   []string{"freq", "dbm", "pos", "errorCount", "spikeCount"},
+			banRaw: []string{"<code>len</code>"},
+		},
+	}
+
+	for _, row := range rows {
+		cellAt := regexp.MustCompile(`(?is)<tr><td>` + regexp.QuoteMeta(row.field) + `</td><td>(.*?)</td>`)
+
+		m := cellAt.FindStringSubmatch(table)
+		if m == nil {
+			t.Fatalf("the upload field table carries no %q row to read", row.field)
+		}
+
+		raw := m[1]
+		cell := strings.Join(strings.Fields(stripTags(raw)), " ")
+		lowered := strings.ToLower(cell)
+
+		for _, want := range row.need {
+			if !strings.Contains(lowered, strings.ToLower(want)) {
+				t.Errorf("the upload field table's %q row says nothing about %q: it says %q", row.field, want, cell)
+			}
+		}
+
+		for _, unwanted := range row.banRaw {
+			if strings.Contains(raw, unwanted) {
+				t.Errorf("the upload field table's %q row still names %s, which the server reads from no entry: %q",
+					row.field, unwanted, cell)
+			}
+		}
 	}
 }

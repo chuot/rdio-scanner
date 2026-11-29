@@ -16,15 +16,20 @@
 package docs
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"mime/multipart"
 	"reflect"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"rdio-scanner/internal/application/ports"
 	"rdio-scanner/internal/domain"
+	"rdio-scanner/internal/infrastructure/dirwatch/parsers"
 	"rdio-scanner/internal/presentation/common/dto"
 	mcpbackend "rdio-scanner/internal/presentation/mcp/backend"
 )
@@ -454,4 +459,327 @@ func TestTheContractDeclaresTheDeadlineAnswerEveryOperationCanGet(t *testing.T) 
 			}
 		}
 	}
+}
+
+// The two upload endpoints tell a recorder which names to write the radios and the measured
+// channels of a call under. The reading of those names lives in one place in the server, so one
+// mismatch between a published key list and that reading strands a call with no radios and no
+// measurements on the server that receives it.
+
+// contractUploadPaths are the upload endpoints whose published descriptions carry the key lists.
+var contractUploadPaths = []string{"/api/call-upload", "/api/trunk-recorder-call-upload"}
+
+// contractUploadDescriptions reads the description each part of an upload body carries in the
+// published contract, for each upload endpoint.
+func contractUploadDescriptions(t *testing.T) map[string]map[string]string {
+	t.Helper()
+
+	paths := contractPaths(t)
+	descriptions := make(map[string]map[string]string, len(contractUploadPaths))
+
+	for _, path := range contractUploadPaths {
+		var operation struct {
+			Post struct {
+				RequestBody struct {
+					Content map[string]struct {
+						Schema struct {
+							Properties map[string]struct {
+								Description string `json:"description"`
+							} `json:"properties"`
+						} `json:"schema"`
+					} `json:"content"`
+				} `json:"requestBody"`
+			} `json:"post"`
+		}
+
+		raw, ok := paths[path]
+		if !ok {
+			t.Fatalf("the published contract declares no %s", path)
+		}
+
+		if err := json.Unmarshal(raw, &operation); err != nil {
+			t.Fatalf("reading the %s operation: %v", path, err)
+		}
+
+		content, ok := operation.Post.RequestBody.Content["multipart/form-data"]
+		if !ok {
+			t.Fatalf("the published contract declares no multipart body for %s", path)
+		}
+
+		byPart := make(map[string]string, len(content.Schema.Properties))
+		for part, declaration := range content.Schema.Properties {
+			byPart[part] = declaration.Description
+		}
+
+		descriptions[path] = byPart
+	}
+
+	return descriptions
+}
+
+// contractEntryKeys reads the entry keys one part description names, which is what it writes
+// between braces. A description naming no braces names no entry keys.
+func contractEntryKeys(t *testing.T, description string) []string {
+	t.Helper()
+
+	keys := []string{}
+
+	for _, list := range regexp.MustCompile(`\{([^{}]*)\}`).FindAllStringSubmatch(description, -1) {
+		for _, key := range strings.Split(list[1], ",") {
+			key = strings.TrimSpace(key)
+			if key != "" {
+				keys = append(keys, key)
+			}
+		}
+	}
+
+	sort.Strings(keys)
+	return keys
+}
+
+// contractUploadList hands one list body to the upload reader under the named part.
+func contractUploadList(t *testing.T, part, body string) domain.Call {
+	t.Helper()
+
+	var out bytes.Buffer
+
+	writer := multipart.NewWriter(&out)
+
+	field, err := writer.CreateFormField(part)
+	if err != nil {
+		t.Fatalf("writing the %s part: %v", part, err)
+	}
+
+	if _, err := field.Write([]byte(body)); err != nil {
+		t.Fatalf("writing the %s value: %v", part, err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatalf("closing the upload body: %v", err)
+	}
+
+	reader := multipart.NewReader(&out, writer.Boundary())
+
+	uploaded, err := reader.NextPart()
+	if err != nil {
+		t.Fatalf("reading the %s part: %v", part, err)
+	}
+
+	data, err := io.ReadAll(uploaded)
+	if err != nil {
+		t.Fatalf("reading the %s value: %v", part, err)
+	}
+
+	call, _ := parsers.ApplyMultipart(uploaded, data, domain.NewCall())
+	return call
+}
+
+// contractSidecar hands one list body to the trunk-recorder sidecar reader under `srcList`, the
+// name a sidecar writes its radio list under and the published contract declares no part for.
+func contractSidecar(t *testing.T, body string) domain.Call {
+	t.Helper()
+
+	call := domain.NewCall()
+
+	if err := parsers.New(nil, contractClock{}).ApplyTrunkRecorderSidecar(&call, []byte(`{"srcList": `+body+`}`)); err != nil {
+		t.Fatalf("reading the sidecar: %v", err)
+	}
+
+	return call
+}
+
+// contractClock is the clock a reader is handed when nothing about the moment it reads matters.
+type contractClock struct{}
+
+var _ ports.Clock = contractClock{}
+
+func (contractClock) Now() time.Time { return time.Unix(1791288000, 0).UTC() }
+
+// contractEntryKey is one key the server's readers fill a call from, the half of the entry that
+// key names, and the value a probe writes under it.
+type contractEntryKey struct {
+	key   string
+	role  string
+	value string
+}
+
+// contractEntryKeyNames lists the keys of one table in the order a description writes them.
+func contractEntryKeyNames(keys []contractEntryKey) []string {
+	names := make([]string, 0, len(keys))
+	for _, entry := range keys {
+		names = append(names, entry.key)
+	}
+
+	sort.Strings(names)
+	return names
+}
+
+// TestTheContractNamesEveryKeyAnUploadedEntryUses proves the descriptions of the uploaded unit
+// and frequency lists name exactly the keys the server's readers fill a call from: a key a reader
+// fills from that no description names leaves a recorder guessing, and a key a description names
+// that no reader fills from tells a recorder its call carries something the server throws away.
+func TestTheContractNamesEveryKeyAnUploadedEntryUses(t *testing.T) {
+	// Each key the server reads a heard radio from, and the half of the entry each one names:
+	// which radio it is, how far into the recording it spoke, or what it is called.
+	unitKeys := []contractEntryKey{
+		{key: "unitRef", role: "reference"},
+		{key: "unit", role: "reference"},
+		{key: "src", role: "reference"},
+		{key: "id", role: "reference"},
+		{key: "offset", role: "position"},
+		{key: "pos", role: "position"},
+		{key: "label", role: "name"},
+		{key: "tag", role: "name"},
+		{key: "name", role: "name"},
+	}
+
+	// Each key the server reads a measured channel from, and the value a probe writes under it.
+	// No reader fills anything from `len`: how long a channel held is what the recording says,
+	// not what an uploader claims.
+	frequencyKeys := []contractEntryKey{
+		{key: "freq", value: "1514000"},
+		{key: "dbm", value: "72"},
+		{key: "errorCount", value: "1"},
+		{key: "spikeCount", value: "2"},
+		{key: "pos", value: "1.5"},
+	}
+
+	// Every reader that takes a list of heard radios: the upload answers both of its unit part
+	// names the same way, and a sidecar names the same list `srcList`.
+	unitReaders := []string{"units", "sources", "srcList"}
+
+	// The contract half: what each endpoint's description names, against what a reader fills from.
+	descriptions := contractUploadDescriptions(t)
+
+	declared := map[string][]string{
+		"units":       contractEntryKeyNames(unitKeys),
+		"sources":     contractEntryKeyNames(unitKeys),
+		"frequencies": contractEntryKeyNames(frequencyKeys),
+	}
+
+	parts := []string{"frequencies", "sources", "units"}
+
+	for _, path := range contractUploadPaths {
+		for _, part := range parts {
+			want := declared[part]
+
+			got := contractEntryKeys(t, descriptions[path][part])
+
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s names %v as the keys of one %s entry, which is not the set the server reads them from: %v",
+					path, got, part, want)
+			}
+		}
+	}
+
+	// The reading half: one entry naming one key at a time, handed to every reader that takes
+	// that list. Every key the descriptions name must reach the call, and no key may be the one
+	// that decides whether the entry names a radio at all unless the entry names one.
+	for _, reader := range unitReaders {
+		for _, entry := range unitKeys {
+			body := `{"` + entry.key + `": `
+
+			switch entry.role {
+			case "reference":
+				body += "101}"
+			case "position":
+				body = `{"unitRef": 101, "` + entry.key + `": 1.5}`
+			case "name":
+				body = `{"unitRef": 101, "` + entry.key + `": "Dispatch 101"}`
+			}
+
+			call := readContractUnitList(t, reader, "["+body+"]")
+
+			if len(call.Units) != 1 {
+				t.Errorf("the %s reader took %s and filed %d radios, want one", reader, body, len(call.Units))
+				continue
+			}
+
+			switch entry.role {
+			case "reference":
+				if call.Units[0].UnitRef != 101 {
+					t.Errorf("the %s reader read %s as radio %d, want 101", reader, body, call.Units[0].UnitRef)
+				}
+			case "position":
+				if call.Units[0].Offset != 1.5 {
+					t.Errorf("the %s reader read %s at %v in, want 1.5", reader, body, call.Units[0].Offset)
+				}
+			case "name":
+				if len(call.Meta.UnitLabels) != 1 || call.Meta.UnitLabels[0] != "Dispatch 101" {
+					t.Errorf("the %s reader read %s with labels %#v, want it labelled Dispatch 101",
+						reader, body, call.Meta.UnitLabels)
+				}
+			}
+		}
+
+		// An entry naming no radio reference names no radio, and a bare number is a reference on
+		// its own: what an uploader that cannot name its radios must not file, and what one that
+		// can still writes.
+		for _, body := range []string{`{}`, `{"pos": 1.5}`, `{"label": "Dispatch 101"}`} {
+			if call := readContractUnitList(t, reader, "["+body+"]"); len(call.Units) != 0 {
+				t.Errorf("the %s reader took %s and filed %d radios, want none: %#v",
+					reader, body, len(call.Units), call.Units)
+			}
+		}
+
+		if call := readContractUnitList(t, reader, `[101]`); len(call.Units) != 1 || call.Units[0].UnitRef != 101 {
+			t.Errorf("the %s reader took a bare 101 and filed %#v, want one radio at 101", reader, call.Units)
+		}
+	}
+
+	// The measured channels of a call arrive under one part name, and each key of one entry is
+	// read on its own.
+	for _, entry := range frequencyKeys {
+		const part = "frequencies"
+
+		body := `{"` + entry.key + `": ` + entry.value + `}`
+
+		call := contractUploadList(t, part, "["+body+"]")
+
+		if len(call.Frequencies) != 1 {
+			t.Errorf("the %s reader took %s and filed %d channels, want one", part, body, len(call.Frequencies))
+			continue
+		}
+
+		got := call.Frequencies[0]
+
+		switch entry.key {
+		case "freq":
+			if got.Frequency != 1514000 {
+				t.Errorf("the %s reader read %s as channel %d, want 1514000", part, body, got.Frequency)
+			}
+		case "dbm":
+			if got.Dbm != 72 {
+				t.Errorf("the %s reader read %s at %d dBm, want 72", part, body, got.Dbm)
+			}
+		case "errorCount":
+			if got.Errors != 1 {
+				t.Errorf("the %s reader read %s with %d errors, want 1", part, body, got.Errors)
+			}
+		case "spikeCount":
+			if got.Spikes != 2 {
+				t.Errorf("the %s reader read %s with %d spikes, want 2", part, body, got.Spikes)
+			}
+		case "pos":
+			if got.Offset != 1.5 {
+				t.Errorf("the %s reader read %s at %v in, want 1.5", part, body, got.Offset)
+			}
+		}
+	}
+}
+
+// readContractUnitList hands one unit list to one of the readers that takes it: the upload's
+// `units` part, the upload's `sources` part, or the trunk-recorder sidecar's `srcList`.
+func readContractUnitList(t *testing.T, reader, body string) domain.Call {
+	t.Helper()
+
+	switch reader {
+	case "units", "sources":
+		return contractUploadList(t, reader, body)
+	case "srcList":
+		return contractSidecar(t, body)
+	}
+
+	t.Fatalf("no unit list reader named %q", reader)
+	return domain.Call{}
 }

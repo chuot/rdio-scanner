@@ -1205,7 +1205,7 @@
                   },
                   "frequencies": {
                     "type": "string",
-                    "description": "JSON array of frequency changes: {dbm, errorCount, freq, len, pos, spikeCount}."
+                    "description": "JSON array of frequency changes: {dbm, errorCount, freq, pos, spikeCount}."
                   },
                   "patches": {
                     "type": "string",
@@ -1221,11 +1221,11 @@
                   },
                   "source": {
                     "type": "string",
-                    "description": "Source unit id."
+                    "description": "Source unit id. An id of 0 records no unit."
                   },
                   "sources": {
                     "type": "string",
-                    "description": "JSON array of source unit ids."
+                    "description": "JSON array of source unit entries: {unitRef, unit, src, id, offset, pos, label, tag, name}, or bare unit ids. offset and pos say how far into the recording the unit spoke, and label, tag, and name say what it is called. An entry that names no unit id records no unit."
                   },
                   "system": {
                     "type": "string",
@@ -1265,11 +1265,11 @@
                   },
                   "unit": {
                     "type": "string",
-                    "description": "Unit id."
+                    "description": "Unit id. An id of 0 records no unit."
                   },
                   "units": {
                     "type": "string",
-                    "description": "JSON array of unit references."
+                    "description": "JSON array of unit entries: {unitRef, unit, src, id, offset, pos, label, tag, name}, or bare unit ids. offset and pos say how far into the recording the unit spoke, and label, tag, and name say what it is called. An entry that names no unit id records no unit."
                   }
                 },
                 "additionalProperties": true
@@ -1394,7 +1394,7 @@
                   },
                   "frequencies": {
                     "type": "string",
-                    "description": "JSON array of frequency changes: {dbm, errorCount, freq, len, pos, spikeCount}."
+                    "description": "JSON array of frequency changes: {dbm, errorCount, freq, pos, spikeCount}."
                   },
                   "patches": {
                     "type": "string",
@@ -1410,11 +1410,11 @@
                   },
                   "source": {
                     "type": "string",
-                    "description": "Source unit id."
+                    "description": "Source unit id. An id of 0 records no unit."
                   },
                   "sources": {
                     "type": "string",
-                    "description": "JSON array of source unit ids."
+                    "description": "JSON array of source unit entries: {unitRef, unit, src, id, offset, pos, label, tag, name}, or bare unit ids. offset and pos say how far into the recording the unit spoke, and label, tag, and name say what it is called. An entry that names no unit id records no unit."
                   },
                   "system": {
                     "type": "string",
@@ -1454,11 +1454,11 @@
                   },
                   "unit": {
                     "type": "string",
-                    "description": "Unit id."
+                    "description": "Unit id. An id of 0 records no unit."
                   },
                   "units": {
                     "type": "string",
-                    "description": "JSON array of unit references."
+                    "description": "JSON array of unit entries: {unitRef, unit, src, id, offset, pos, label, tag, name}, or bare unit ids. offset and pos say how far into the recording the unit spoke, and label, tag, and name say what it is called. An entry that names no unit id records no unit."
                   },
                   "meta": {
                     "type": "string",
