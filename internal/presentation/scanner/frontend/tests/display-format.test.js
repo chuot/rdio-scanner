@@ -204,3 +204,46 @@ test('a talkgroup no type carries in this scheme keeps its decimal id', () => {
   assert.equal(displayFormat.talkgroupText(undefined, 53102, { type: 'smartnet' }), '53102');
   assert.equal(displayFormat.talkgroupText(undefined, 53102, { type: 'edacs' }), '53102');
 });
+
+// The radio a call view names: the sources the call carries, matched against the units the system holds.
+// A source the system has a name for is shown under that name, and one it has no name for is shown as its
+// own reference, which is what an operator reads as a UID. A source numbered 0 is what the screen prints
+// as "UID: 0", and that is why an upload that cannot say which radio spoke files no radio at all rather
+// than a radio numbered 0.
+
+test('a source the system holds a name for is shown under that name', () => {
+  const call = {
+    sources: [{ pos: 0, src: 102 }, { pos: 1.5, src: 103 }],
+    systemData: { units: [{ id: 102, label: 'Dispatch 102' }, { id: 103, label: 'Mobile 103' }] },
+  };
+
+  assert.equal(displayFormat.resolveUnit(call, 0), 'Dispatch 102');
+  assert.equal(displayFormat.resolveUnit(call, 1.5), 'Mobile 103');
+});
+
+test('a source the system holds no name for is shown as its own reference', () => {
+  const call = {
+    sources: [{ pos: 0, src: 102 }],
+    systemData: { units: [{ id: 7, label: 'Dispatch 7' }] },
+  };
+
+  assert.equal(displayFormat.resolveUnit(call, 0), '102');
+});
+
+test('a reference a unit range covers is shown under the range name', () => {
+  const call = {
+    sources: [{ pos: 0, src: 102 }],
+    systemData: { units: [{ unitFrom: 100, unitTo: 105, label: 'Fleet 100 to 105' }] },
+  };
+
+  assert.equal(displayFormat.resolveUnit(call, 0), 'Fleet 100 to 105');
+});
+
+test('a source numbered 0 is printed as 0 whatever the system names', () => {
+  const call = {
+    sources: [{ pos: 0, src: 0 }],
+    systemData: { units: [{ id: 102, label: 'Dispatch 102' }] },
+  };
+
+  assert.equal(displayFormat.resolveUnit(call, 0), '0');
+});
