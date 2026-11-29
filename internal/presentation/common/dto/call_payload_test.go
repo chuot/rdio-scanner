@@ -177,6 +177,49 @@ func TestCallPayloadLeavesOutWhatTheCallDoesNotHave(t *testing.T) {
 	}
 }
 
+// TestCallPayloadSaysNothingAboutRadiosWhenTheCallHeardNone pins the answer a call that
+// heard no radio gives a listener: no sources key at all, rather than a list holding a
+// radio numbered 0. An empty list of heard radios says the same as no list.
+func TestCallPayloadSaysNothingAboutRadiosWhenTheCallHeardNone(t *testing.T) {
+	call := domain.Call{
+		ID:                 1,
+		Audio:              capturedRecording,
+		PatchTalkgroupRefs: []uint{},
+		Units:              []domain.CallUnit{},
+	}
+
+	if got := marshal(t, CallPayload{Call: call}); carriesKey(t, got, "sources", "") {
+		t.Errorf("a call holding an empty list of radios = %s, want no sources key at all", got)
+	}
+
+	call.Units = nil
+
+	if got := marshal(t, CallPayload{Call: call}); carriesKey(t, got, "sources", "") {
+		t.Errorf("a call holding no radios = %s, want no sources key at all", got)
+	}
+}
+
+// TestCallPayloadNamesEachRadioTheCallHeardByItsReference pins what a listener is handed for a
+// call that heard its radios: each radio's own reference and the position it spoke at, which is
+// what the listening screen resolves a name from.
+func TestCallPayloadNamesEachRadioTheCallHeardByItsReference(t *testing.T) {
+	call := domain.Call{
+		ID:                 1,
+		Audio:              capturedRecording,
+		PatchTalkgroupRefs: []uint{},
+		Units: []domain.CallUnit{
+			{Offset: 0.5, UnitRef: 1001},
+			{Offset: 1.5, UnitRef: 1002},
+		},
+	}
+
+	want := `[{"pos":0.5,"src":1001},{"pos":1.5,"src":1002}]`
+
+	if got := marshal(t, CallPayload{Call: call}); !carriesKey(t, got, "sources", want) {
+		t.Errorf("sources = %s, want %s", got, want)
+	}
+}
+
 // The moment is rendered to the second, which is what every client already parses.
 func TestCallPayloadRendersTheMomentToTheSecond(t *testing.T) {
 	call := domain.Call{
