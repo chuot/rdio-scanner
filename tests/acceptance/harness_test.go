@@ -461,6 +461,11 @@ type uploadedRecording struct {
 	// name it is given, and an upload that posts only the file part stores a recording whose type
 	// it never named.
 	audioName string
+
+	// units and frequencies are the JSON lists an upload names the radios it was heard on and the
+	// channels it measured with, written the way a capture client writes them.
+	units       string
+	frequencies string
 }
 
 // uploadRecording posts a recording the way an uploader posts one, and reports how the server answered. The
@@ -500,6 +505,21 @@ func (s *journeyServer) uploadRecording(t *testing.T, upload uploadedRecording) 
 	if upload.audioName != "" {
 		if err := writer.WriteField("audioFilename", upload.audioName); err != nil {
 			t.Fatalf("writing the audioFilename field: %v", err)
+		}
+	}
+
+	// The lists naming the radios heard and the channels measured follow the recording, which is
+	// where an uploader writes them.
+	for _, list := range []struct{ name, value string }{
+		{name: "units", value: upload.units},
+		{name: "frequencies", value: upload.frequencies},
+	} {
+		if list.value == "" {
+			continue
+		}
+
+		if err := writer.WriteField(list.name, list.value); err != nil {
+			t.Fatalf("writing the %s field: %v", list.name, err)
 		}
 	}
 

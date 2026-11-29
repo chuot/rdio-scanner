@@ -66,12 +66,14 @@ func TestARecordedCallIsRepostedToTheOtherServersWhoseScopeCoversIt(t *testing.T
 	}
 
 	answered := srv.uploadRecording(t, uploadedRecording{
-		key:       repostKey,
-		systemRef: 10001,
-		talkgroup: 1514000,
-		filename:  "reposted.wav",
-		audio:     recording(2048),
-		at:        happenedAt,
+		key:         repostKey,
+		systemRef:   10001,
+		talkgroup:   1514000,
+		filename:    "reposted.wav",
+		audio:       recording(2048),
+		at:          happenedAt,
+		units:       `[{"unitRef":101,"pos":1.5,"label":"Dispatch 101"}]`,
+		frequencies: `[{"freq":1514000,"pos":1.5,"dbm":72,"errorCount":1,"spikeCount":2}]`,
 	})
 
 	if answered.Code != http.StatusOK {
@@ -113,6 +115,17 @@ func TestARecordedCallIsRepostedToTheOtherServersWhoseScopeCoversIt(t *testing.T
 	} {
 		if got.fields[field] != want {
 			t.Errorf("the %s part is %q, want %q", field, got.fields[field], want)
+		}
+	}
+
+	// the radios the call was heard on, and the channel it was measured on, arrive named the way the
+	// upload endpoint reads them, rather than as the fields of the sending server's own records
+	for part, want := range map[string]string{
+		"units":       `[{"label":"Dispatch 101","offset":1.5,"unitRef":101}]`,
+		"frequencies": `[{"dbm":72,"errorCount":1,"freq":1514000,"pos":1.5,"spikeCount":2}]`,
+	} {
+		if got.fields[part] != want {
+			t.Errorf("the %s part is %s, want %s", part, got.fields[part], want)
 		}
 	}
 
