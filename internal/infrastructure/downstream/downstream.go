@@ -272,38 +272,54 @@ func (forwarder *Forwarder) groupLabels(ctx context.Context, call domain.Call) (
 	return strings.Join(labels, ","), nil
 }
 
-// frequenciesOf is the frequency list as the legacy marshals it: the Go
-// field names of its own struct, not the wire names the upload endpoint
-// reads. That is a defect, reproduced rather than repaired.
+// frequenciesOf is the frequency list in the names the upload endpoint documents and its
+// parser reads, rather than the Go field names of this server's own rows.
 func frequenciesOf(call domain.Call) any {
 	out := []map[string]any{}
 
 	for _, frequency := range call.Frequencies {
-		out = append(out, map[string]any{
-			"Id":        frequency.ID,
-			"CallId":    frequency.CallID,
-			"Dbm":       frequency.Dbm,
-			"Errors":    frequency.Errors,
-			"Frequency": frequency.Frequency,
-			"Offset":    frequency.Offset,
-			"Spikes":    frequency.Spikes,
-		})
+		entry := map[string]any{
+			"errorCount": frequency.Errors,
+			"freq":       frequency.Frequency,
+			"pos":        frequency.Offset,
+			"spikeCount": frequency.Spikes,
+		}
+
+		// A level the server never stored, which is what a level that arrived negative is,
+		// is not written: the receiving server stores no level for it either.
+		if frequency.Dbm > 0 {
+			entry["dbm"] = frequency.Dbm
+		}
+
+		out = append(out, entry)
 	}
 
 	return out
 }
 
-// unitsOf is the unit list as the legacy marshals it, for the same reason and with the same
-// consequence as the frequency list.
+// unitsOf is the unit list in the names the upload endpoint documents and its parser reads.
+// The identifiers of this server's own rows are left out: the parser reads `id` as a unit
+// reference, so a row number on the wire would land on the receiving server as a radio.
 func unitsOf(call domain.Call) any {
+	claimed := call.Meta.ClaimedUnits()
+
 	out := []map[string]any{}
 
 	for _, unit := range call.Units {
+		// The name the source itself gave this radio, then the name this server's system
+		// holds for it, and no name when neither has one.
+		label := ""
+
+		if found, ok := claimed.ByRef(unit.UnitRef); ok {
+			label = found.Label
+		} else if found, ok := call.System.Units.ByRef(unit.UnitRef); ok {
+			label = found.Label
+		}
+
 		out = append(out, map[string]any{
-			"Id":      unit.ID,
-			"CallId":  unit.CallID,
-			"Offset":  unit.Offset,
-			"UnitRef": unit.UnitRef,
+			"label":   label,
+			"offset":  unit.Offset,
+			"unitRef": unit.UnitRef,
 		})
 	}
 

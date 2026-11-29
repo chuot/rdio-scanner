@@ -491,13 +491,12 @@ func TestForwardReportsTheCallInstantTheWayTheUploadEndpointReadsIt(t *testing.T
 	}
 }
 
-// TestForwardMarshalsFrequenciesAndUnitsWithTheLegacyFieldNames pins
-// the collision: the sender writes the Go field names of its own
-// structs, and the upload endpoint reads `dbm`, `errorCount`, `freq`,
-// `pos`, `spikeCount`, `id`, `label`, and `offset`, so a forwarded call
-// arrives with its quality measurements and its units dropped. This is
-// reproduced rather than repaired.
-func TestForwardMarshalsFrequenciesAndUnitsWithTheLegacyFieldNames(t *testing.T) {
+// TestForwardWritesFrequenciesAndUnitsUnderTheNamesTheUploadEndpointReads pins
+// the wire names of the two lists: the names the upload endpoint documents and
+// the receiving parser reads, and none of the identifiers of the sending
+// server's own rows, which would land on the receiving server as a unit
+// reference.
+func TestForwardWritesFrequenciesAndUnitsUnderTheNamesTheUploadEndpointReads(t *testing.T) {
 	received := &receivedUpload{}
 	server := newUploadServer(t, received)
 
@@ -506,21 +505,102 @@ func TestForwardMarshalsFrequenciesAndUnitsWithTheLegacyFieldNames(t *testing.T)
 	groups, tags := configuredGroupsAndTags()
 	forwarder := NewForwarder(groups, tags)
 
+	call := callForForwarding()
+	call.Frequencies[0].Dbm = 72
+
 	if err := forwarder.Forward(context.Background(), ports.DownstreamTarget{
 		URL:    server.URL,
 		Apikey: "downstream-key",
-	}, callForForwarding()); err != nil {
+	}, call); err != nil {
 		t.Fatalf("Forward: %v", err)
 	}
 
-	wantFrequencies := `[{"CallId":42,"Dbm":-95,"Errors":1,"Frequency":1514000,"Id":7,"Offset":1.5,"Spikes":2}]`
+	wantFrequencies := `[{"dbm":72,"errorCount":1,"freq":1514000,"pos":1.5,"spikeCount":2}]`
 	if got := received.values["frequencies"]; got != wantFrequencies {
-		t.Errorf("frequencies is %s, want the legacy field names: %s", got, wantFrequencies)
+		t.Errorf("frequencies is %s, want the names the upload endpoint reads: %s", got, wantFrequencies)
 	}
 
-	wantUnits := `[{"CallId":42,"Id":8,"Offset":0.5,"UnitRef":6789}]`
+	wantUnits := `[{"label":"","offset":0.5,"unitRef":6789}]`
 	if got := received.values["units"]; got != wantUnits {
-		t.Errorf("units is %s, want the legacy field names: %s", got, wantUnits)
+		t.Errorf("units is %s, want the names the upload endpoint reads: %s", got, wantUnits)
+	}
+}
+
+// TestForwardLeavesTheMeasuredLevelOutWhenTheCallStoredNoLevel pins the one key
+// a frequency entry does not always carry: a level the server never stored,
+// which is what a negative level is, is not written, exactly as it is not
+// stored.
+func TestForwardLeavesTheMeasuredLevelOutWhenTheCallStoredNoLevel(t *testing.T) {
+	received := &receivedUpload{}
+	server := newUploadServer(t, received)
+
+	defer server.Close()
+
+	groups, tags := configuredGroupsAndTags()
+	forwarder := NewForwarder(groups, tags)
+
+	call := callForForwarding()
+	call.Frequencies = []domain.CallFrequency{
+		{Dbm: -95, Errors: 1, Frequency: 1514000, Offset: 1.5, Spikes: 2},
+		{Dbm: 0, Errors: 3, Frequency: 1514001, Offset: 2.5, Spikes: 4},
+		{Dbm: 61, Errors: 5, Frequency: 1514002, Offset: 3.5, Spikes: 6},
+	}
+
+	if err := forwarder.Forward(context.Background(), ports.DownstreamTarget{
+		URL:    server.URL,
+		Apikey: "downstream-key",
+	}, call); err != nil {
+		t.Fatalf("Forward: %v", err)
+	}
+
+	want := `[{"errorCount":1,"freq":1514000,"pos":1.5,"spikeCount":2},` +
+		`{"errorCount":3,"freq":1514001,"pos":2.5,"spikeCount":4},` +
+		`{"dbm":61,"errorCount":5,"freq":1514002,"pos":3.5,"spikeCount":6}]`
+
+	if got := received.values["frequencies"]; got != want {
+		t.Errorf("frequencies is %s, want the level left out of the entries that have none: %s", got, want)
+	}
+}
+
+// TestForwardNamesTheRadiosItSendsFromTheCallThenFromTheSystem pins where a unit's
+// name comes from on the wire: the name the call itself claimed, then the name the
+// sending server's system holds for that reference, then no name beside the
+// reference.
+func TestForwardNamesTheRadiosItSendsFromTheCallThenFromTheSystem(t *testing.T) {
+	received := &receivedUpload{}
+	server := newUploadServer(t, received)
+
+	defer server.Close()
+
+	groups, tags := configuredGroupsAndTags()
+	forwarder := NewForwarder(groups, tags)
+
+	call := callForForwarding()
+	call.Meta.UnitRefs = []uint{6789, 6790, 6791}
+	call.Meta.UnitLabels = []string{"Mobile 8", "", ""}
+	call.System.Units = domain.Units{
+		{Label: "Site radio 6789", UnitRef: 6789},
+		{Label: "Site radio 6790", UnitRef: 6790},
+	}
+	call.Units = []domain.CallUnit{
+		{Offset: 0.5, UnitRef: 6789},
+		{Offset: 1.5, UnitRef: 6790},
+		{Offset: 2.5, UnitRef: 6791},
+	}
+
+	if err := forwarder.Forward(context.Background(), ports.DownstreamTarget{
+		URL:    server.URL,
+		Apikey: "downstream-key",
+	}, call); err != nil {
+		t.Fatalf("Forward: %v", err)
+	}
+
+	want := `[{"label":"Mobile 8","offset":0.5,"unitRef":6789},` +
+		`{"label":"Site radio 6790","offset":1.5,"unitRef":6790},` +
+		`{"label":"","offset":2.5,"unitRef":6791}]`
+
+	if got := received.values["units"]; got != want {
+		t.Errorf("units is %s, want each radio named by the call first and by the system second: %s", got, want)
 	}
 }
 
