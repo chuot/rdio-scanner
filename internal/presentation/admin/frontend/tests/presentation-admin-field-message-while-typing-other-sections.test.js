@@ -280,7 +280,8 @@ test('the dirwatch frequency and delay report their minimums on the keystroke th
 
   const row = rows(attach('rdio-admin-dirwatch'))[0];
 
-  assert.equal(typeIn(row, 'Frequency', '0'), 'Invalid frequency', 'the frequency below the floor reports on the keystroke');
+  assert.equal(typeIn(row, 'Frequency', '0'), '', 'the value a watch with no frequency stores says nothing');
+  assert.equal(typeIn(row, 'Frequency', '-1'), 'Invalid frequency', 'the frequency below the floor reports on the keystroke');
   assert.equal(typeIn(row, 'Frequency', '12'), '', 'the frequency the operator is typing says nothing');
 
   assert.equal(typeIn(row, 'Delay', '1'), 'Delay value cannot be less than 2000 milliseconds.', 'the delay below the floor reports on the keystroke');

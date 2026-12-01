@@ -258,7 +258,7 @@ class RdioAdminDirwatch extends HTMLElement {
       const frequencyField = this.field('Frequency');
       const frequencyInput = frequencyField.querySelector('input');
       frequencyInput.type = 'number';
-      frequencyInput.min = '1';
+      frequencyInput.min = '0';
       frequencyInput.value = row.frequency ?? '';
       onFieldEdit(frequencyInput, () => {
         this.updateRow(index, { frequency: frequencyInput.value === '' ? undefined : Number(frequencyInput.value) });
@@ -459,9 +459,11 @@ class RdioAdminDirwatch extends HTMLElement {
   }
 
   add() {
-    // new dirwatch rows start with mask '#SYS_#TG' and frequency 1: the server
-    // answers an unset mask or frequency with a value its rule rejects: an unset
-    // row would validate as new but not as saved.
+    // new dirwatch rows start with mask '#SYS_#TG' and frequency 1: the mask names the
+    // two ids a default row otherwise has to be given by hand, so a new row is held
+    // back only by the directory the operator has to type. A row saved with no mask and
+    // no frequency is accepted as it stands — those are the values a watch that carries
+    // neither stores — but then its system and talkgroup have to be picked.
     const fresh = markRowIdentity({ delay: 2000, deleteAfter: true, directory: '', disabled: false, frequency: 1, mask: '#SYS_#TG', order: 0, type: 'default' });
     const rows = [fresh, ...this.rows.map((row, i) => ({ ...row, order: i + 2 }))];
 

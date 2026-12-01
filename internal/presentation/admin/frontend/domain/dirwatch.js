@@ -50,9 +50,17 @@ export function validDirectory(value, allRows) {
 
 // the server clamps every stored delay to 1440, below this section's 2000 floor:
 // no value passes both rules, so the loader applies the 2000 floor on load and a
-// saved row reads valid and unchanged.
+// saved row reads valid and unchanged. A watch with no frequency answers as 0, the
+// value its reader leaves it at, and the key is dropped beside that clamp: a row no
+// operator set a frequency on loads without one and saves without one.
 export function normalizeDirwatchRow(row) {
-  return typeof row.delay === 'number' ? { ...row, delay: Math.max(2000, row.delay) } : row;
+  const normalized = { ...row };
+
+  if (typeof normalized.delay === 'number') normalized.delay = Math.max(2000, normalized.delay);
+
+  if (normalized.frequency === 0) delete normalized.frequency;
+
+  return normalized;
 }
 
 // field to message map, empty when the row is valid; texts are fixed and shown.
@@ -66,11 +74,15 @@ export function validateDirwatchRow(row, allRows = [row]) {
 
   if (!validExtension(row.extension)) errors.extension = 'Invalid extension';
 
-  // only string masks are checked: an absent mask passes; an empty string has no
-  // tokens and fails the token rule.
-  if (typeof row.mask === 'string' && !DIRWATCH_MASK_TOKENS.some((token) => maskHasToken(row.mask, token))) errors.mask = 'Invalid mask';
+  // only string masks are checked: an absent mask passes, and so does an empty
+  // string — the value a watch with no mask stores, which the server runs as a watch
+  // taking every file of its extension. A mask an operator typed that names no known
+  // token is still refused.
+  if (typeof row.mask === 'string' && row.mask !== '' && !DIRWATCH_MASK_TOKENS.some((token) => maskHasToken(row.mask, token))) errors.mask = 'Invalid mask';
 
-  if (typeof row.frequency === 'number' && row.frequency < 1) errors.frequency = 'Invalid frequency';
+  // 0 is the value an unset frequency answers as, so it is a watch with no frequency
+  // rather than a bad one; a negative number is a typed value the rule refuses.
+  if (typeof row.frequency === 'number' && row.frequency < 0) errors.frequency = 'Invalid frequency';
 
   if (typeof row.delay === 'number' && row.delay < 2000) errors.delay = 'Delay value cannot be less than 2000 milliseconds.';
 
