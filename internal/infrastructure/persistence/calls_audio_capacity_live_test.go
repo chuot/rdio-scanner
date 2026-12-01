@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,6 +82,40 @@ func TestMigrateLiveOnMariaDBWidensTheCallAudioColumnOfAnExistingDeployment(t *t
 
 	if !bytes.Equal(found.Audio, call.Audio) {
 		t.Errorf("the recording stored after the startup pass reads back %d bytes, want the whole %d KiB it was saved as", len(found.Audio), largeRecordingBytes/1024)
+	}
+}
+
+func TestMigrateLiveOnMariaDBWidensTheCallAudioColumnOnlyOnce(t *testing.T) {
+	db, _, _ := liveAudioDeployment(t, DialectMariadb)
+
+	mustExec(t, db, `ALTER TABLE "calls" MODIFY "audio" blob NOT NULL`)
+
+	lines := []string{}
+
+	if err := Migrate(context.Background(), db, DialectMariadb, fixedClock{migrationInstant}, func(_, message string) {
+		lines = append(lines, message)
+	}); err != nil {
+		t.Fatalf("Migrate over a narrow recording column: %v", err)
+	}
+
+	if !saysAny(lines, "widening the calls recording column") {
+		t.Errorf("the pass rebuilt the calls table without saying it was about to: a start that spends its time on a table copy says what it is doing")
+	}
+
+	again := []string{}
+
+	if err := Migrate(context.Background(), db, DialectMariadb, fixedClock{migrationInstant}, func(_, message string) {
+		again = append(again, message)
+	}); err != nil {
+		t.Fatalf("Migrate over a wide recording column: %v", err)
+	}
+
+	if saysAny(again, "widening the calls recording column") {
+		t.Errorf("a start that found the recording column already wide rebuilt the calls table again: %q", strings.Join(again, "\n"))
+	}
+
+	if declared := liveDeclaredAudioType(t, db); declared != "longblob" {
+		t.Errorf(`the second start left "calls"."audio" as %s`, declared)
 	}
 }
 
