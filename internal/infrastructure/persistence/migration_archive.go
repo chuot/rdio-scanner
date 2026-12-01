@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"rdio-scanner/internal/application/ports"
@@ -30,6 +31,10 @@ import (
 // The migration archive holds every v6 row the migration pass read and could not carry, so that
 // dropping a v6 table never destroys a row quietly. Why the table lives in the migration pass, why
 // it has three spellings.
+//
+// The contents column is a longtext on the server backends and a text on sqlite and PostgreSQL: an
+// archived call keeps its recording base64-encoded in that column, and base64 passes 65,535 bytes
+// at under a minute of recording.
 const (
 	migrationArchiveTableSqlite = `CREATE TABLE IF NOT EXISTS "migrationArchive" (
     "archiveId" integer NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -45,7 +50,7 @@ const (
     "tableName" varchar(255) NOT NULL,
     "rowId" bigint NOT NULL,
     "reason" text NOT NULL,
-    "contents" text NOT NULL,
+    "contents" longtext NOT NULL,
     "archivedAt" bigint NOT NULL
   )`
 
@@ -96,6 +101,74 @@ func ensureMigrationArchive(ctx context.Context, s store) error {
 	}
 
 	return nil
+}
+
+// The contents column of the migration archive, widened in place. The column ships as a longtext,
+// but the schema only creates tables it finds missing, so a deployment whose archive table was
+// written while the column was a text column keeps that column. An archived call keeps its
+// recording base64-encoded in that column, and a text column stops at 65,535 bytes: base64 reaches
+// that limit at about 48 KiB of audio, under a minute at the rate an ingest client writes, and the
+// connection's sql_mode lets the backend store a longer value cut to the limit without refusing it.
+// The row an operator is told they can read back then reads as JSON cut in the middle, and nothing
+// in any log says why. A recording already archived cut off stays cut: its missing bytes were never
+// in the database.
+const migrationArchiveCapacityColumnServer = `ALTER TABLE "migrationArchive" MODIFY "contents" longtext NOT NULL`
+
+// ensureMigrationArchiveCapacity gives the archive a contents column that can hold an archived
+// recording of any size the server accepts, on the backends that cap text columns; sqlite and
+// PostgreSQL hold values of any size, so the step changes nothing there. It reads the type the
+// column already declares first, so a deployment that already has a longtext does not rebuild its
+// archive at every start, and it runs before the carry stages, because the rows those stages
+// archive are the rows this column has to hold whole.
+func ensureMigrationArchiveCapacity(ctx context.Context, s store, progress Progress) error {
+	switch s.dialect {
+	case DialectMariadb, DialectMysql:
+	default:
+		return nil
+	}
+
+	declared, err := migrationArchiveContentsType(ctx, s)
+	if err != nil {
+		return operationError("migration", "ensureMigrationArchiveCapacity", err)
+	}
+
+	// No type means no archive table, and a migration step is not the place to decide that a table
+	// should exist.
+	if declared == "" || strings.EqualFold(declared, "longtext") {
+		return nil
+	}
+
+	progress(domain.LogLevelInfo, "widening the migration archive column to hold whole archived recordings...")
+
+	if _, err := s.exec(ctx, migrationArchiveCapacityColumnServer); err != nil {
+		return statementError("migration", "ensureMigrationArchiveCapacity", err, migrationArchiveCapacityColumnServer)
+	}
+
+	return nil
+}
+
+// migrationArchiveContentsType reads the type the archive table declares for its contents column out
+// of the database's own description of itself, the way the recording column of the calls table reads
+// its own. An archive table that is not there answers with the empty string.
+func migrationArchiveContentsType(ctx context.Context, s store) (string, error) {
+	query := `SELECT "DATA_TYPE" FROM "information_schema"."COLUMNS" WHERE "TABLE_SCHEMA" = DATABASE() AND "TABLE_NAME" = 'migrationArchive' AND "COLUMN_NAME" = 'contents'`
+
+	rows, err := s.query(ctx, query)
+	if err != nil {
+		return "", err
+	}
+
+	defer rows.Close()
+
+	declared := ""
+
+	for rows.Next() {
+		if err := rows.Scan(&declared); err != nil {
+			return "", err
+		}
+	}
+
+	return declared, rows.Err()
 }
 
 // hasMigrationArchiveIndex asks the database whether it already has the archive's unique index, the

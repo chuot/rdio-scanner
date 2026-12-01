@@ -115,7 +115,7 @@ var mysqlSchema = []string{
 
 	`CREATE TABLE IF NOT EXISTS "calls" (
     "callId" bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    "audio" blob NOT NULL,
+    "audio" longblob NOT NULL,
     "audioFilename" text NOT NULL,
     "audioLength" bigint NOT NULL DEFAULT 0,
     "audioMime" text NOT NULL,

@@ -43,9 +43,10 @@ type Progress func(level, message string)
 // is left as it was: every stage probes its own table.
 //
 // Stages that add columns or indexes this server owns run before the pass: the
-// log source column, the call audio length column, the calls search index, the
-// call history index set, the migration archive, and the options key index are
-// additive steps kept out of the dialect schemas. A database the legacy server
+// log source column, the call audio length column, the two capped-column
+// widenings, the calls search index, the call history index set, the migration
+// archive, and the options key index are additive steps kept out of the dialect
+// schemas. A database the legacy server
 // already migrated can still
 // hold damage this pass will not touch, because the v6 rows it read from are
 // gone, so reportMigrationDamage reads what is left at the end of the startup
@@ -81,6 +82,15 @@ func Migrate(ctx context.Context, db *sql.DB, dialect Dialect, clock ports.Clock
 	// source column: the column a legacy-written database arrives with is the zero
 	// that means never measured, so no row needs a length the migration cannot know.
 	if err := ensureCallAudioLengthColumn(ctx, s); err != nil {
+		return operationError("database", "migrate", err)
+	}
+
+	// And the recording column of a deployment whose table was written while it was
+	// a blob is widened here, before the carry stages move recordings into it and
+	// before any start takes another call: a blob holds only 65,535 bytes, and the
+	// connection's sql_mode lets the backend store a longer recording cut off
+	// without refusing it.
+	if err := ensureCallAudioCapacity(ctx, s, progress); err != nil {
 		return operationError("database", "migrate", err)
 	}
 
@@ -124,6 +134,13 @@ func Migrate(ctx context.Context, db *sql.DB, dialect Dialect, clock ports.Clock
 		if err := ensureMigrationFindings(ctx, s); err != nil {
 			return operationError("database", "migrate", err)
 		}
+	}
+
+	// The contents column of an archive a legacy-written deployment already created is widened
+	// here, whether or not this start is the one that creates the archive table: an archived call
+	// keeps its recording in that column, and the carry stages below are what write it.
+	if err := ensureMigrationArchiveCapacity(ctx, s, progress); err != nil {
+		return operationError("database", "migrate", err)
 	}
 
 	// The options table gets its one-row-per-key rule before any step writes option
