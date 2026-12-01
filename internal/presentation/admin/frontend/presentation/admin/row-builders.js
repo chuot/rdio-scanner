@@ -147,6 +147,14 @@ export function attachSingleOpenRule(list, openState) {
   }
 }
 
+// A mark moves while the operator types, with no store change behind it, so a save bar
+// that names the marked rows cannot learn of the move from its slice subscription.
+// Telling the bar in the same card to read the panels again is what keeps the count the
+// operator sees and the count the bar says the same number.
+function refreshSectionBar(panel) {
+  panel.closest('.rdio-admin-card')?.querySelector('rdio-admin-section-bar')?.render?.();
+}
+
 export function setRowMarker(panel, invalid) {
   const icon = panel.querySelectorAll('.row-invalid')[0];
 
@@ -157,9 +165,15 @@ export function setRowMarker(panel, invalid) {
     added.textContent = 'error';
 
     panel.querySelector('summary')?.append(added);
+
+    refreshSectionBar(panel);
   }
 
-  if (!invalid && icon) icon.remove();
+  if (!invalid && icon) {
+    icon.remove();
+
+    refreshSectionBar(panel);
+  }
 }
 
 export function captionBlock(title, caption, typeList) {

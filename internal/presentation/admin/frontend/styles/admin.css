@@ -536,6 +536,15 @@ rdio-admin .rdio-admin-conflict {
   padding: var(--rdio-space-2) var(--rdio-space-3);
 }
 
+/* The line that names why Save is dark. It sits beside the controls in the bar and
+   takes the line above them, so the sentence is read before the buttons it explains.
+   The bar is a dark surface, so the line carries the warning as a word an operator
+   reads — the lighter red — rather than as the surface colour an icon or a line uses. */
+rdio-admin .rdio-admin-hold {
+  color: var(--rdio-warn-text);
+  flex: 1 1 100%;
+}
+
 rdio-admin .rdio-admin-section-bar .rdio-button.save:not(:disabled),
 rdio-admin .rdio-admin-card.tools .rdio-button.save:not(:disabled) {
   background: var(--rdio-accent);
@@ -1571,6 +1580,7 @@ rdio-systems-selection .indent {
   rdio-admin .field-title[data-required]:after,
   rdio-admin .body[data-required]:after,
   rdio-admin .row-invalid,
+  rdio-admin .rdio-admin-hold,
   rdio-admin .rdio-admin-card.options > .row.highlight,
   .rdio-form-error {
     color: CanvasText;

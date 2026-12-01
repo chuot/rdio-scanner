@@ -88,6 +88,40 @@ export function setBlacklistsWorking(systemId, value) {
   getAdminContext().useCases.setBlacklistsWorking(systemId, value);
 }
 
+// markedRowCounts counts the rows the section's own panels carry the "Invalid row"
+// marker on. The count is read off the page rather than out of the store because a mark
+// moves while the operator types, with no store change behind it: reading the panels is
+// the one place the number the bar says and the marks the operator sees cannot disagree.
+// A section builds no card, or builds no marked rows, reports none and its bar says the
+// plain sentence.
+function markedRowCounts(bar) {
+  let card = null;
+
+  for (let node = bar?.parent; node; node = node.parent) {
+    const classes = (node.className ?? '').split(/\s+/);
+
+    if (classes.includes('rdio-admin-card')) {
+      card = node;
+
+      break;
+    }
+  }
+
+  if (!card) return 0;
+
+  let marked = 0;
+
+  const visit = (node) => {
+    if ((node.className ?? '').split(/\s+/).includes('row-invalid')) marked += 1;
+
+    for (const child of node.children ?? []) visit(child);
+  };
+
+  for (const child of card.children ?? []) visit(child);
+
+  return marked;
+}
+
 class RdioAdminSectionBar extends HTMLElement {
   connectedCallback() {
     if (this.dataset.bound) return;
@@ -158,11 +192,36 @@ class RdioAdminSectionBar extends HTMLElement {
       bar.append(banner);
     }
 
+    // A dark Save carries no reason on its own, and a rule about a value a row never
+    // builds leaves that row with nothing but its marker. So the bar names the hold
+    // beside its controls: how many rows the section's own panels carry that marker, or a
+    // plain sentence where a section builds no rows to mark. It is a polite status, not an
+    // alert — a standing state the operator is working through, read when it appears
+    // rather than repeated on every repaint — and the dark Save names it so the control
+    // explains itself.
+    const marked = markedRowCounts(this);
+    const holdId = `hold-${this.level ? `${this.level}-${this.systemId}` : name}`;
+
+    if (invalid) {
+      const line = document.createElement('div');
+      line.className = 'rdio-admin-hold';
+      line.id = holdId;
+      line.setAttribute('role', 'status');
+      line.textContent = marked > 0
+        ? `${marked} ${marked === 1 ? 'row is' : 'rows are'} marked Invalid row and must be corrected before this section can be saved.`
+        : 'This section has an error that must be corrected before it can be saved.';
+
+      bar.append(line);
+    }
+
     const save = document.createElement('button');
     save.type = 'button';
     save.className = 'rdio-button save';
     save.textContent = 'Save';
     save.disabled = !dirty || invalid;
+
+    // Only a dark Save explains itself: an enabled one carries no hold to name.
+    if (save.disabled && invalid) save.setAttribute('aria-describedby', holdId);
     save.addEventListener('click', async () => {
       const ok = this.level
         ? await getAdminContext().useCases.saveSubSection(this.level, this.systemId)
