@@ -25,6 +25,37 @@ const validRow = () => ({
     type: 'default',
 });
 
+// the two watches a carried-over deployment stores, in the shape the configuration
+// answer hands them: frequency left at the zero value the reader gives it, one mask
+// empty, and the delay such a deployment stores rather than the one this section writes.
+const storedRows = () => [
+    {
+        delay: 2000,
+        deleteAfter: true,
+        directory: '/tmp/recorders/Laurentides',
+        disabled: false,
+        extension: 'mp3',
+        frequency: 0,
+        id: 2,
+        mask: 'laurentides_#DATE_#TIME_#TGHZ',
+        order: 1,
+        systemId: 6,
+        type: 'default',
+    },
+    {
+        delay: 2000,
+        deleteAfter: true,
+        directory: '/tmp/recorders/sdrtrunk',
+        disabled: false,
+        extension: 'mp3',
+        frequency: 0,
+        id: 3,
+        mask: '',
+        order: 2,
+        type: 'sdr-trunk',
+    },
+];
+
 describe('domain/dirwatch — validateDirwatchRow', () => {
     it('accepts a complete valid row', () => {
         assert.deepEqual(validateDirwatchRow(validRow(), [validRow()]), {});
@@ -66,10 +97,16 @@ describe('domain/dirwatch — validateDirwatchRow', () => {
         assert.deepEqual(validateDirwatchRow(row, [row]), { mask: 'Invalid mask' });
     });
 
-    it('rejects an empty mask string', () => {
+    it('accepts an empty mask string: a watch with no mask reads nothing out of a filename', () => {
         const row = { ...validRow(), mask: '' };
 
-        assert.deepEqual(validateDirwatchRow(row, [row]), { mask: 'Invalid mask' });
+        assert.deepEqual(validateDirwatchRow(row, [row]), {});
+    });
+
+    it('accepts an empty mask string for a tag-parsing type', () => {
+        const row = { ...validRow(), type: 'sdr-trunk', systemId: null, talkgroupId: null, mask: '' };
+
+        assert.deepEqual(validateDirwatchRow(row, [row]), {});
     });
 
     it('accepts a mask holding a known token', () => {
@@ -96,8 +133,14 @@ describe('domain/dirwatch — validateDirwatchRow', () => {
         assert.deepEqual(validateDirwatchRow(row, [row]), {});
     });
 
-    it('rejects a frequency below 1', () => {
+    it('accepts a frequency of 0: the value a watch with no frequency stores', () => {
         const row = { ...validRow(), frequency: 0 };
+
+        assert.deepEqual(validateDirwatchRow(row, [row]), {});
+    });
+
+    it('rejects a negative frequency', () => {
+        const row = { ...validRow(), frequency: -1 };
 
         assert.deepEqual(validateDirwatchRow(row, [row]), { frequency: 'Invalid frequency' });
     });
@@ -163,6 +206,20 @@ describe('domain/dirwatch — validateDirwatchRow', () => {
     });
 });
 
+describe('domain/dirwatch — the rows a carried-over deployment stores', () => {
+    it('accepts the stored default row whose frequency is 0', () => {
+        const rows = storedRows();
+
+        assert.deepEqual(validateDirwatchRow(rows[0], rows), {});
+    });
+
+    it('accepts the stored sdr-trunk row whose mask is the empty string', () => {
+        const rows = storedRows();
+
+        assert.deepEqual(validateDirwatchRow(rows[1], rows), {});
+    });
+});
+
 describe('domain/dirwatch — helpers', () => {
     it('maskHasToken matches known tokens as substrings', () => {
         assert.equal(maskHasToken('#TGAFS_#DATE', '#TG'), true);
@@ -215,5 +272,28 @@ describe('normalizeDirwatchRow (the legacy form-creation delay clamp)', () => {
         const row = normalizeDirwatchRow({ ...validRow(), delay: 1440 });
 
         assert.deepEqual({ ...row, delay: validRow().delay }, validRow());
+    });
+
+    // the reader leaves an unset frequency at its zero value, and the answer carries
+    // that zero: loading it as a frequency would both show one and store one again.
+    it('loads a frequency the answer gives as 0 as no frequency at all', () => {
+        const row = normalizeDirwatchRow({ ...validRow(), frequency: 0 });
+
+        assert.equal(row.frequency, undefined);
+        assert.equal(Object.hasOwn(row, 'frequency'), false, 'the loaded row still carries a frequency the operator never set');
+    });
+
+    it('loads a stored frequency above zero as it is', () => {
+        const row = normalizeDirwatchRow({ ...validRow(), frequency: 119100000 });
+
+        assert.equal(row.frequency, 119100000);
+    });
+
+    it('loads the stored rows with no frequency and their masks and delays held', () => {
+        const rows = storedRows().map((row) => normalizeDirwatchRow(row));
+
+        assert.deepEqual(rows.map((row) => row.frequency), [undefined, undefined]);
+        assert.deepEqual(rows.map((row) => row.mask), ['laurentides_#DATE_#TIME_#TGHZ', '']);
+        assert.deepEqual(rows.map((row) => row.delay), [2000, 2000]);
     });
 });

@@ -542,6 +542,36 @@ test('a dirwatch row the server answers with its clamped delay loads as the floo
   assert.equal(slice.dirty, false, 'a row loaded with the server clamped delay is not dirty');
 });
 
+// the rows a carried-over deployment stores: the answer carries the reader's zero
+// frequency and the empty mask, which are the values the server itself runs.
+test('the dirwatch rows a carried-over deployment stores load as watches with no frequency and no mask, and are not a change', async () => {
+  const { store, useCases } = setup({
+    token: 'jwt-0',
+    apiOptions: {
+      config: {
+        config: {
+          ...sectionConfig(),
+          dirwatch: [
+            { id: 2, order: 1, directory: '/tmp/recorders/Laurentides', delay: 2000, deleteAfter: true, disabled: false, extension: 'mp3', frequency: 0, mask: 'laurentides_#DATE_#TIME_#TGHZ', systemId: 6, type: 'default' },
+            { id: 3, order: 2, directory: '/tmp/recorders/sdrtrunk', delay: 2000, deleteAfter: true, disabled: false, extension: 'mp3', frequency: 0, mask: '', type: 'sdr-trunk' },
+          ],
+        },
+        passwordNeedChange: true,
+      },
+    },
+  });
+
+  await useCases.boot();
+
+  const slice = store.getState()['section:dirwatch'];
+
+  assert.equal(slice.baseline[0].frequency, undefined, 'the answer carries a frequency the watch never had, so the row loads holding one');
+  assert.equal(slice.working[0].frequency, undefined, 'the working copy holds a frequency no operator set, and a save would store it again');
+  assert.equal(slice.baseline[1].frequency, undefined, 'the tag-parsing row loads holding a frequency too');
+  assert.equal(slice.working[1].mask, '', 'a watch with no mask loads with no mask');
+  assert.equal(slice.dirty, false, 'the stored rows load as they are stored, which is no change');
+});
+
 test('saving a dirwatch row the server answers with its clamped delay leaves the section reading the floor, quiet, and not dirty', async () => {
   const { store, useCases } = setup({
     token: 'jwt-0',
