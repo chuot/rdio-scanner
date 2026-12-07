@@ -4,6 +4,7 @@
 import { computeTodos } from '../domain/todos.js';
 import { normalizeDirwatchRow } from '../domain/dirwatch.js';
 import { blacklistsTextInvalid } from '../domain/systems-validation.js';
+import { mcpSettingsInvalid } from '../domain/mcp-settings.js';
 import { appendBlacklistsEntry } from '../domain/blacklists.js';
 import {
   ADMIN_CONFIG_SECTIONS,
@@ -57,6 +58,19 @@ function freshBlacklistsState(systemId, baseline) {
     working: text,
     dirty: false,
     invalid: blacklistsTextInvalid(text),
+    conflict: false,
+  };
+}
+
+// The MCP Server section's settings: its own endpoint, not the configuration
+// snapshot, so the slice starts from the section's own read and the invalid flag
+// follows the one rule about the key.
+function freshMcpState(settings) {
+  return {
+    baseline: settings,
+    working: structuredClone(settings ?? null),
+    dirty: false,
+    invalid: mcpSettingsInvalid(settings),
     conflict: false,
   };
 }
@@ -211,6 +225,18 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
     }
   }
 
+  // The MCP Server settings read: the section edits through its own endpoint
+  // because the config socket never pushes it. A failed read leaves the section
+  // without a slice, the way a failed config read leaves the sections empty.
+  async function loadMcp() {
+    try {
+      store.setState({ [sliceKey('mcp')]: freshMcpState(await api.getMcp()) });
+    } catch {
+      // 401 handling already ended the session through the api adapter;
+      // other failures leave the section unrendered.
+    }
+  }
+
   // the dashboard's live status snapshot; one read at a
   // time.
   let statusRead = null;
@@ -267,7 +293,11 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
 
     const config = await loadConfig();
 
-    if (config === null) sessionExpired();
+    if (config === null) {
+      sessionExpired();
+    } else {
+      await loadMcp();
+    }
 
     return store.getState().auth.authenticated;
   }
@@ -283,6 +313,8 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
       openSocket();
 
       await loadConfig();
+
+      await loadMcp();
 
       return 'ok';
     } catch (error) {
@@ -328,6 +360,14 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
     if (!current || current.invalid) return false;
 
     try {
+      // The MCP section saves through its own endpoint: the server answers with
+      // the settings it stored, and the slice takes them whole.
+      if (name === 'mcp') {
+        store.setState({ [sliceKey(name)]: freshMcpState(await api.saveMcp(current.working)) });
+
+        return true;
+      }
+
       const saved = await api.saveSection(name, serializeSection(name, current.working));
 
       updateSectionAndConfig(name, saved);
@@ -341,6 +381,12 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
 
   async function reloadSection(name) {
     try {
+      if (name === 'mcp') {
+        store.setState({ [sliceKey(name)]: freshMcpState(await api.getMcp()) });
+
+        return true;
+      }
+
       const value = await api.getSection(name);
 
       updateSectionAndConfig(name, value);
