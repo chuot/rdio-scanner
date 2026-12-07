@@ -17,6 +17,7 @@ package application
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 
 	"rdio-scanner/internal/application/ports"
@@ -107,6 +108,59 @@ func NewGetMcpSettingsHandler(settings ports.McpSettingsStore) *GetMcpSettingsHa
 // Handle reads the stored settings and reports them as they stand.
 func (handler *GetMcpSettingsHandler) Handle(ctx context.Context, query GetMcpSettingsQuery) (domain.McpSettings, error) {
 	return handler.settings.ReadMcpSettings(ctx)
+}
+
+// CheckMcpAdminKeyQuery asks whether a presented credential is the admin API key
+// on record: the one rule both surfaces consult — the protocol surface's gate and
+// the call-history endpoints' — so the two answer alike and a regenerated key is
+// admitted the moment its save lands, everywhere.
+type CheckMcpAdminKeyQuery struct {
+	// Presented is the raw credential the caller put in Authorization, with no
+	// scheme in front of it.
+	Presented string
+}
+
+// CheckMcpAdminKeyResult is the verdict: admitted, or not. It carries nothing
+// else — the key never leaves the handler, and no verdict names it.
+type CheckMcpAdminKeyResult struct {
+	Admitted bool
+}
+
+// CheckMcpAdminKeyHandler decides whether a presented credential reaches the
+// administrator tier: the raw key read per request from the stored settings and
+// compared against the key on record, in constant time. The settings are read on
+// every call, so neither surface caches a key or a switch value.
+type CheckMcpAdminKeyHandler struct {
+	settings ports.McpSettingsStore
+}
+
+// NewCheckMcpAdminKeyHandler builds the handler from the port it needs: the store
+// the settings live in.
+func NewCheckMcpAdminKeyHandler(settings ports.McpSettingsStore) *CheckMcpAdminKeyHandler {
+	return &CheckMcpAdminKeyHandler{settings: settings}
+}
+
+// Handle compares the presented credential against the stored key. A credential
+// that cannot match — nothing presented, nothing stored — is refused without
+// reaching the comparison; a store that cannot be read fails the check, and the
+// caller refuses its request.
+func (handler *CheckMcpAdminKeyHandler) Handle(ctx context.Context, query CheckMcpAdminKeyQuery) (CheckMcpAdminKeyResult, error) {
+	if query.Presented == "" {
+		return CheckMcpAdminKeyResult{}, nil
+	}
+
+	settings, err := handler.settings.ReadMcpSettings(ctx)
+	if err != nil {
+		return CheckMcpAdminKeyResult{}, err
+	}
+
+	if settings.AdminKey == "" || !settings.Enabled {
+		return CheckMcpAdminKeyResult{}, nil
+	}
+
+	return CheckMcpAdminKeyResult{
+		Admitted: subtle.ConstantTimeCompare([]byte(query.Presented), []byte(settings.AdminKey)) == 1,
+	}, nil
 }
 
 // ErrNoMcpAdminKey refuses a save with no key: the store holds a key an

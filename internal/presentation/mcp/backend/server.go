@@ -122,9 +122,13 @@ type Server struct {
 	full     *mcp.Server
 	handler  http.Handler
 
-	resolve     *application.ResolveAccessQueryHandler
-	trusted     *httpaddr.Trusted
-	mcpSettings ports.McpSettingsStore
+	resolve *application.ResolveAccessQueryHandler
+	trusted *httpaddr.Trusted
+
+	// adminKey is the shared admin-key rule: the same handler the call history
+	// endpoints consult, reading the settings per request, so a regenerated key
+	// is admitted the moment it is stored.
+	adminKey *application.CheckMcpAdminKeyHandler
 
 	// log is where the surface's own lines go: the caller it would not let in, the caller a
 	// capability refused, the capability that changed the deployment.
@@ -152,13 +156,13 @@ func New(deps Deps) *Server {
 	}
 
 	srv := &Server{
-		readonly:    mcp.NewServer(implementation, &mcp.ServerOptions{Logger: logger}),
-		full:        mcp.NewServer(implementation, &mcp.ServerOptions{Logger: logger}),
-		resolve:     deps.Resolve,
-		trusted:     deps.Trusted,
-		mcpSettings: deps.McpSettings,
-		log:         logger,
-		writeTools:  map[string]bool{},
+		readonly:   mcp.NewServer(implementation, &mcp.ServerOptions{Logger: logger}),
+		full:       mcp.NewServer(implementation, &mcp.ServerOptions{Logger: logger}),
+		resolve:    deps.Resolve,
+		trusted:    deps.Trusted,
+		adminKey:   application.NewCheckMcpAdminKeyHandler(deps.McpSettings),
+		log:        logger,
+		writeTools: map[string]bool{},
 	}
 
 	srv.registerCapabilities(deps)

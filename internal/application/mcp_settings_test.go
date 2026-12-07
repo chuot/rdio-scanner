@@ -289,6 +289,102 @@ func TestUpdateMcpSettingsReportsAStoreFailure(t *testing.T) {
 	}
 }
 
+// The shared key check: the one rule both surfaces consult to decide whether a
+// presented credential is the admin API key on record.
+
+// The stored key presented while the switch is on is admitted.
+func TestCheckMcpAdminKeyAdmitsTheStoredKeyWhileTheSwitchIsOn(t *testing.T) {
+	settings := &fakes.McpSettings{Stored: domain.McpSettings{Enabled: true, AdminKey: "the key on record"}}
+	handler := NewCheckMcpAdminKeyHandler(settings)
+
+	result, err := handler.Handle(context.Background(), CheckMcpAdminKeyQuery{Presented: "the key on record"})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if !result.Admitted {
+		t.Error("the stored key was refused while the switch is on, want it admitted")
+	}
+}
+
+// With the switch off the key is worth nothing: the shared rule refuses it, so
+// every surface that consults the rule refuses it too.
+func TestCheckMcpAdminKeyRefusesTheKeyWhileTheSwitchIsOff(t *testing.T) {
+	settings := &fakes.McpSettings{Stored: domain.McpSettings{Enabled: false, AdminKey: "the key on record"}}
+	handler := NewCheckMcpAdminKeyHandler(settings)
+
+	result, err := handler.Handle(context.Background(), CheckMcpAdminKeyQuery{Presented: "the key on record"})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if result.Admitted {
+		t.Error("the stored key was admitted while the switch is off, want it refused everywhere")
+	}
+}
+
+// A credential that cannot match is refused: an empty header answers "not the
+// key" without the store being read at all, and a store holding no key admits
+// nothing whatever the caller presents.
+func TestCheckMcpAdminKeyRefusesACredentialThatCannotMatch(t *testing.T) {
+	settings := &fakes.McpSettings{Stored: domain.McpSettings{Enabled: true, AdminKey: "the key on record"}}
+	handler := NewCheckMcpAdminKeyHandler(settings)
+
+	nothing, err := handler.Handle(context.Background(), CheckMcpAdminKeyQuery{})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if nothing.Admitted {
+		t.Error("an empty credential was admitted, want it refused")
+	}
+
+	if settings.Reads != 0 {
+		t.Errorf("the store was read %d time(s) for an empty credential, want it not read at all", settings.Reads)
+	}
+
+	keyless := &fakes.McpSettings{Stored: domain.McpSettings{Enabled: true}}
+
+	noKey, err := NewCheckMcpAdminKeyHandler(keyless).Handle(context.Background(), CheckMcpAdminKeyQuery{Presented: "whatever the caller holds"})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if noKey.Admitted {
+		t.Error("a credential was admitted against a store holding no key, want it refused")
+	}
+}
+
+// A key that is not the key on record is refused.
+func TestCheckMcpAdminKeyRefusesAKeyThatIsNotOnRecord(t *testing.T) {
+	handler := NewCheckMcpAdminKeyHandler(&fakes.McpSettings{Stored: domain.McpSettings{Enabled: true, AdminKey: "the key on record"}})
+
+	result, err := handler.Handle(context.Background(), CheckMcpAdminKeyQuery{Presented: "a key that drifted"})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if result.Admitted {
+		t.Error("a key that is not on record was admitted, want it refused")
+	}
+}
+
+// A store that cannot be read fails the check: the caller refuses the request
+// rather than admit a credential the server could not verify.
+func TestCheckMcpAdminKeyReportsAStoreItCannotRead(t *testing.T) {
+	handler := NewCheckMcpAdminKeyHandler(&fakes.McpSettings{Err: errors.New("the options table is unreadable")})
+
+	result, err := handler.Handle(context.Background(), CheckMcpAdminKeyQuery{Presented: "the key on record"})
+
+	if err == nil {
+		t.Fatal("Handle reported no failure, want the read's failure returned")
+	}
+
+	if result.Admitted {
+		t.Error("a credential was admitted over an unreadable store, want the failure reported")
+	}
+}
+
 // A close that fails fails the save: the administrator is told the save did not
 // fully take effect rather than shown a success that left sessions standing.
 func TestUpdateMcpSettingsReportsACloseFailure(t *testing.T) {

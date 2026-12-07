@@ -934,12 +934,18 @@ type McpSettings struct {
 	// Writes counts what StoreMcpSettings recorded, so a test can assert a step
 	// that had no key to draw wrote nothing.
 	Writes int
+
+	// Reads counts what ReadMcpSettings served, so a test can assert a step that
+	// had no credential to check never reached the store.
+	Reads int
 }
 
 var _ ports.McpSettingsStore = (*McpSettings)(nil)
 
 // ReadMcpSettings returns the stored settings.
 func (settings *McpSettings) ReadMcpSettings(ctx context.Context) (domain.McpSettings, error) {
+	settings.Reads++
+
 	if settings.Err != nil {
 		return domain.McpSettings{}, settings.Err
 	}
