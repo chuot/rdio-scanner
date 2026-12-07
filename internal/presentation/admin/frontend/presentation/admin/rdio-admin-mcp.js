@@ -10,7 +10,7 @@ import { markRequired, onFieldEdit, toggleField } from './row-builders.js';
 import { generateApiKey } from '../../domain/random-generator.js';
 import { mcpSettingsInvalid } from '../../domain/mcp-settings.js';
 import { getAdminContext } from '../../application/admin-context.js';
-import { announce } from '../../../../common/frontend/presentation/ui/primitives.js';
+import { announce, showSnackbar } from '../../../../common/frontend/presentation/ui/primitives.js';
 
 const NAME = 'mcp';
 
@@ -28,11 +28,6 @@ class RdioAdminMcp extends HTMLElement {
   connectedCallback() {
     if (this.dataset.bound) return;
     this.dataset.bound = '1';
-
-    // the revealed state of the key field, kept on the element across the
-    // rebuilds the store causes: an operator who asked to see the key does not
-    // ask again after every save.
-    this.revealed = false;
 
     this.unsubscribe = bindSectionSlice(NAME, () => this.render());
 
@@ -142,8 +137,9 @@ class RdioAdminMcp extends HTMLElement {
     area.replaceChildren(...boxes);
   }
 
-  // The key field: the stored key masked, a control that reveals it, and a
-  // control that draws a new one into the field.
+  // The key field: the stored key shown in the open — it is the credential the
+  // call history surface answers with, not a secret to lift a mask over — a
+  // control that copies it, and a control that draws a new one into the field.
   keyField(slice) {
     const field = document.createElement('rdio-form-field');
 
@@ -157,9 +153,11 @@ class RdioAdminMcp extends HTMLElement {
     const input = document.createElement('input');
     input.value = slice.working.adminKey ?? '';
 
-    const show = document.createElement('button');
-    show.type = 'button';
-    show.className = 'rdio-icon-button';
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'rdio-icon-button';
+    copy.setAttribute('aria-label', 'Copy key to clipboard');
+    copy.innerHTML = '<i class="material-icons" aria-hidden="true">content_copy</i>';
 
     const regenerate = document.createElement('button');
     regenerate.type = 'button';
@@ -185,25 +183,65 @@ class RdioAdminMcp extends HTMLElement {
       this.commit({ ...sectionWorking(NAME), adminKey: key });
     });
 
-    const inline = document.createElement('div');
-    inline.className = 'field-inline';
-    inline.append(input, show, regenerate);
+    copy.addEventListener('click', async () => {
+      const value = input.value;
 
-    field.append(labelEl, inline);
+      // A plain HTTP address is not a secure context, and the browser gives a page on one no clipboard to write
+      // into at all; the selection command on the field the key is typed into is the copy such an origin has.
+      // Which way the key leaves is read off what the page can call at the moment of the press, and a refusal
+      // on one way is never answered by falling to the other.
+      const clipboard = navigator.clipboard;
+      const write = typeof clipboard?.writeText === 'function' ? clipboard.writeText : null;
 
-    const applyRevealed = () => {
-      input.type = this.revealed ? 'text' : 'password';
-      show.setAttribute('aria-label', this.revealed ? 'Hide key' : 'Show key');
-      show.innerHTML = `<i class="material-icons" aria-hidden="true">${this.revealed ? 'visibility_off' : 'visibility'}</i>`;
-    };
+      let copied = false;
 
-    show.addEventListener('click', () => {
-      this.revealed = !this.revealed;
+      if (value) {
+        if (write) {
+          try {
+            await write.call(clipboard, value);
 
-      applyRevealed();
+            copied = true;
+          } catch {
+            copied = false;
+          }
+        } else {
+          // The command runs over the control the keyboard stands on, so the field holding the key is the one
+          // put in front of it, with its whole value selected.
+          input.focus();
+          input.select();
+
+          // The command answers true even when the selection it ran over covered none of the field's value, and
+          // leaves the clipboard holding what it held: what makes a copy is the value the field holds and the
+          // range its selection covers, not the answer the command gives.
+          const ran = document.execCommand('copy');
+          const wholeValue = input.selectionStart === 0 && input.selectionEnd === value.length;
+
+          copied = ran === true && wholeValue;
+        }
+      }
+
+      if (copied) {
+        showSnackbar('Key copied to clipboard');
+
+        return;
+      }
+
+      // The key is left selected, with the keyboard standing on the field that holds it, so the operator's own
+      // Ctrl+C finishes a copy the page could not make.
+      input.focus();
+      input.select();
+
+      const notCopied = 'Could not copy the key. It is selected — press Ctrl+C to copy it.';
+
+      showSnackbar(notCopied);
+      announce(notCopied);
     });
 
-    applyRevealed();
+    const inline = document.createElement('div');
+    inline.className = 'field-inline';
+    inline.append(input, copy, regenerate);
+
+    field.append(labelEl, inline);
 
     onFieldEdit(input, () => {
       this.commit({ ...sectionWorking(NAME), adminKey: input.value });

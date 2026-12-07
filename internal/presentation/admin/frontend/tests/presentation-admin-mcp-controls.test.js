@@ -1,8 +1,8 @@
 // the MCP Server section's controls: the enable switch bound to the stored
-// setting, and the administrator key field showing the stored key masked with a
-// show control that reveals it and a regenerate control that draws a new one
-// into the field. Every control edits the section's slice the way the other
-// sections' controls edit theirs.
+// setting, and the administrator key field showing the stored key in the open
+// with a copy control that takes it to the clipboard and a regenerate control
+// that draws a new one into the field. Every control edits the section's slice
+// the way the other sections' controls edit theirs.
 
 import './dom-shim.js';
 
@@ -165,7 +165,7 @@ test('flipping the switch edits the section the way the other sections edit thei
 
 // --- the key field ---------------------------------------------------------
 
-test('the key field shows the stored key, masked', () => {
+test('the key field shows the stored key in the open', () => {
   seed();
   const el = attach();
 
@@ -173,10 +173,10 @@ test('the key field shows the stored key, masked', () => {
 
   assert.ok(input, 'the section carries no key field');
   assert.equal(input.value, STORED_KEY, 'the key field does not hold the stored key');
-  assert.equal(input.type, 'password', 'the key field shows the key unmasked');
+  assert.notEqual(input.type, 'password', `the key field is a ${input.type} input: the key is the credential the call history answers with, and it shows`);
 });
 
-test('the key field carries the show and regenerate controls and no copy control', () => {
+test('the key field carries the copy and regenerate controls', () => {
   seed();
   const el = attach();
 
@@ -184,42 +184,17 @@ test('the key field carries the show and regenerate controls and no copy control
 
   assert.deepEqual(
     controls.map(named),
-    ['Show key', 'Regenerate key'],
-    `the key field's controls are not the show and regenerate pair: ${JSON.stringify(controls.map(named))}`,
-  );
-
-  assert.ok(
-    !controls.some((control) => /copy/i.test(control.innerHTML)),
-    'the key field carries a copy control, which the section is specified without',
+    ['Copy key to clipboard', 'Regenerate key'],
+    `the key field's controls are not the copy and regenerate pair: ${JSON.stringify(controls.map(named))}`,
   );
 });
 
-test('the show control reveals the stored key and the hide control masks it again', () => {
-  seed();
-  const el = attach();
-
-  const input = keyInput(el);
-  const [show] = inlineControls(el);
-
-  show.click();
-
-  assert.equal(input.type, 'text', 'the show control did not reveal the key');
-  assert.equal(named(inlineControls(el)[0]), 'Hide key', 'the revealed control is not named as the hide control');
-
-  inlineControls(el)[0].click();
-
-  assert.equal(input.type, 'password', 'the hide control did not mask the key again');
-  assert.equal(named(inlineControls(el)[0]), 'Show key', 'the masked control is not named as the show control');
-});
-
-test('the revealed state rides the element across the rebuilds the store causes', () => {
+test('the stored key and the new slice ride the element across the rebuilds the store causes', () => {
   const store = seed();
   const el = attach();
 
-  inlineControls(el)[0].click();
-
   // a save's answer lands from outside the element: the section rebuilds from
-  // the new slice, and the key the operator asked to see stays revealed.
+  // the new slice, and the key the field holds stays in the open.
   store.setState({
     'section:mcp': {
       baseline: { enabled: false, adminKey: STORED_KEY },
@@ -232,7 +207,7 @@ test('the revealed state rides the element across the rebuilds the store causes'
 
   const input = keyInput(el);
 
-  assert.equal(input.type, 'text', 'the rebuild masked the key the operator asked to see');
+  assert.notEqual(input.type, 'password', `the rebuild masked the key: the field is a ${input.type} input`);
   assert.equal(input.value, STORED_KEY, 'the rebuild lost the stored key');
   assert.equal(toggleOf(el).checked, false, 'the rebuild did not take the new slice for the switch');
 });
