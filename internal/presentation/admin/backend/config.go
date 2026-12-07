@@ -179,6 +179,7 @@ func (admin *Admin) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/logs", admin.Logs)
 	mux.HandleFunc("/api/admin/logout", admin.Logout)
 	mux.HandleFunc("/api/admin/mcp", admin.Mcp)
+	mux.HandleFunc("/api/admin/mcp/capabilities", admin.McpCapabilities)
 	mux.HandleFunc("/api/admin/password", admin.Password)
 	mux.HandleFunc("/api/admin/status", admin.Status)
 	mux.HandleFunc("/api/admin/user-add", admin.UserAdd)

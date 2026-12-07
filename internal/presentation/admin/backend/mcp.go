@@ -21,6 +21,7 @@ import (
 	"rdio-scanner/internal/application"
 	"rdio-scanner/internal/presentation/common/dto"
 	"rdio-scanner/internal/presentation/common/upgrade"
+	mcpbackend "rdio-scanner/internal/presentation/mcp/backend"
 )
 
 // Mcp answers the MCP Server section: a read of the settings the section is
@@ -99,4 +100,73 @@ func (admin *Admin) saveMcpSettings(r *http.Request, w http.ResponseWriter) {
 	}
 
 	admin.sendMcpSettings(r, w)
+}
+
+// McpCapabilities answers the command list of the MCP Server section: the
+// surface's own capability catalog, grouped by kind. This path holds no socket
+// either — an upgrade request is refused before the credential is looked at,
+// as any method it does not answer is. The session is asked before the method,
+// as the settings endpoint asks it: the list is the administrator's own view of
+// the surface. The section's switch decides whether the surface answers, not
+// what may be read about it, so the list is served with the switch off exactly
+// as with it on.
+func (admin *Admin) McpCapabilities(w http.ResponseWriter, r *http.Request) {
+	if upgrade.Wanted(r) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+
+		return
+	}
+
+	if !admin.sessionIsOpen(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, mcpCapabilitiesReply())
+
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+// mcpCapabilitiesReply is the inventory grouped by kind, in the order the kinds
+// are declared: tools, then resources, then templates, then prompts. A kind
+// with no entries carries no group, so the section renders no empty box.
+func mcpCapabilitiesReply() dto.AdminMcpCapabilitiesReply {
+	kinds := []mcpbackend.Kind{
+		mcpbackend.KindTool,
+		mcpbackend.KindResource,
+		mcpbackend.KindTemplate,
+		mcpbackend.KindPrompt,
+	}
+
+	capabilities := mcpbackend.Capabilities()
+
+	var reply dto.AdminMcpCapabilitiesReply
+
+	for _, kind := range kinds {
+		group := dto.AdminMcpCapabilityGroup{Kind: string(kind)}
+
+		for _, capability := range capabilities {
+			if capability.Kind != kind {
+				continue
+			}
+
+			group.Capabilities = append(group.Capabilities, dto.AdminMcpCapability{
+				Name:        capability.Name,
+				Description: capability.Description,
+				Reach:       capability.Reach.String(),
+				Effect:      string(capability.Effect),
+			})
+		}
+
+		if len(group.Capabilities) > 0 {
+			reply.Groups = append(reply.Groups, group)
+		}
+	}
+
+	return reply
 }

@@ -129,6 +129,82 @@ func TestEachTierIsHandedOnlyTheCapabilitiesItsReachOpens(t *testing.T) {
 	assertSame(t, "the read-only tier's resource templates", want.templates, got.templates)
 }
 
+// TestEveryInventoriedDescriptionMatchesItsRegistration: the description the
+// inventory carries is the description the surface registers. The section's
+// command list serves the inventory's description, so a registration that
+// changes without the inventory changing would put words on the page the
+// surface no longer speaks.
+func TestEveryInventoriedDescriptionMatchesItsRegistration(t *testing.T) {
+	s := newCallerSession(t, Caller{Tier: TierFull})
+
+	registered := listRegisteredDescriptions(t, s)
+
+	for _, capability := range capabilityCatalog {
+		want, ok := registered[capability.Name]
+		if !ok {
+			t.Fatalf("the inventory lists %s, the surface does not register it", capability.Name)
+		}
+
+		if capability.Description != want {
+			t.Fatalf("%s is inventoried with description %q, the surface registers %q",
+				capability.Name, capability.Description, want)
+		}
+	}
+
+	for name := range registered {
+		if _, ok := catalogOf(name); !ok {
+			t.Fatalf("the surface registers %s, the inventory does not name it", name)
+		}
+	}
+}
+
+// listRegisteredDescriptions is every registered capability's description, by
+// the name the protocol carries it under: the tool name, the resource URI, the
+// template URI, the prompt name. Prompts are listed here because the inventory
+// carries their descriptions too, and the command list serves them.
+func listRegisteredDescriptions(t *testing.T, s *session) map[string]string {
+	t.Helper()
+
+	ctx := context.Background()
+
+	tools, err := s.ListTools(ctx, &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatalf("list the tools: %v", err)
+	}
+
+	resources, err := s.ListResources(ctx, &mcp.ListResourcesParams{})
+	if err != nil {
+		t.Fatalf("list the resources: %v", err)
+	}
+
+	templates, err := s.ListResourceTemplates(ctx, &mcp.ListResourceTemplatesParams{})
+	if err != nil {
+		t.Fatalf("list the resource templates: %v", err)
+	}
+
+	prompts, err := s.ListPrompts(ctx, &mcp.ListPromptsParams{})
+	if err != nil {
+		t.Fatalf("list the prompts: %v", err)
+	}
+
+	answer := map[string]string{}
+
+	for _, tool := range tools.Tools {
+		answer[tool.Name] = tool.Description
+	}
+	for _, resource := range resources.Resources {
+		answer[resource.URI] = resource.Description
+	}
+	for _, template := range templates.ResourceTemplates {
+		answer[template.URITemplate] = template.Description
+	}
+	for _, prompt := range prompts.Prompts {
+		answer[prompt.Name] = prompt.Description
+	}
+
+	return answer
+}
+
 func TestEveryInventoriedCapabilityDeclaresWhoAndWhatItDoes(t *testing.T) {
 	for _, capability := range capabilityCatalog {
 		if capability.Name == "" {
