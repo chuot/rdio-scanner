@@ -40,10 +40,38 @@ var userGuideChapters = []string{
 	"ch-05-recorded-calls",
 	"ch-06-the-screen",
 	"ch-07-access-codes",
-	"ch-08-phone-tablet",
-	"ch-09-problems",
-	"ch-10-getting-help",
-	"ch-11-quick-reference",
+	"ch-08-ai-agent",
+	"ch-09-phone-tablet",
+	"ch-10-problems",
+	"ch-11-getting-help",
+	"ch-12-quick-reference",
+}
+
+// userGuideExternalLinks are the only addresses the guide reaches outside
+// itself: the two app stores the phone chapter names, and the discussions page
+// the getting-help chapter points to. Every other address stays a fragment or
+// a data URI, so the reading still works from an attachment or a machine with
+// no network.
+var userGuideExternalLinks = []string{
+	"https://play.google.com/store/apps/details?id=solutions.saubeo.rdioScanner",
+	"https://apps.apple.com/us/app/rdio-scanner/id1563065667#?platform=iphone",
+	"https://github.com/chuot/rdio-scanner/discussions",
+}
+
+// userGuideLinkAllowed reports whether an href renders from inside the
+// document or is one of the allow-listed addresses the guide may name.
+func userGuideLinkAllowed(value string) bool {
+	if isSelfContained(value) {
+		return true
+	}
+
+	for _, link := range userGuideExternalLinks {
+		if value == link {
+			return true
+		}
+	}
+
+	return false
 }
 
 // userGuideFigure names one screenshot the guide carries and the chapter that
@@ -69,10 +97,10 @@ var userGuideFigures = []userGuideFigure{
 	{"main-history", "ch-06-the-screen"},
 	{"unlock-code", "ch-07-access-codes"},
 	{"unlock-expired", "ch-07-access-codes"},
-	{"main-narrow", "ch-08-phone-tablet"},
-	{"update-dialog", "ch-08-phone-tablet"},
-	{"promo-snackbar", "ch-08-phone-tablet"},
-	{"help-snackbar", "ch-10-getting-help"},
+	{"main-narrow", "ch-09-phone-tablet"},
+	{"update-dialog", "ch-09-phone-tablet"},
+	{"promo-snackbar", "ch-09-phone-tablet"},
+	{"help-snackbar", "ch-11-getting-help"},
 }
 
 // userGuideFile is the file a reader opens: the guide, in the documentation folder.
@@ -474,15 +502,73 @@ func TestTheGuideCarriesEveryFigureOfTheManifest(t *testing.T) {
 	}
 }
 
+// A figure is numbered by its chapter and counted by its place in the reading:
+// figure N.k is the k-th picture of chapter N, in the order the pictures sit in
+// the document. A caption that skips its count, repeats it, or carries another
+// chapter's number sends the reader looking for a picture the page never shows.
+func TestFigureNumbersCountUpInReadingOrder(t *testing.T) {
+	body := userGuidePath(t)
+
+	for position, id := range userGuideChapters {
+		chapter := userGuideChapter(t, body, id)
+		want := position + 1
+
+		var count int
+
+		for _, m := range regexp.MustCompile(`(?is)<figcaption\b[^>]*>\s*Figure\s+(\d+)\.(\d+)\.`).FindAllStringSubmatch(chapter, -1) {
+			if m[1] != strconv.Itoa(want) {
+				t.Errorf("the chapter %q carries a caption numbered %s, but its own number is %d", id, m[0], want)
+			}
+
+			count++
+
+			if got, err := strconv.Atoi(m[2]); err != nil || got != count {
+				t.Errorf("the chapter %q carries the caption %q where the %d-th figure of the chapter belongs to it; the count skips or repeats", id, m[0], count)
+			}
+		}
+	}
+}
+
+// The phone-and-tablet chapter describes the notice that offers the native
+// applications. A reader who wants that notice to appear on their own device
+// must be able to reach both stores from the chapter that describes it.
+func TestThePhoneChapterLinksBothAppStores(t *testing.T) {
+	body := userGuidePath(t)
+
+	chapter := userGuideChapter(t, body, "ch-09-phone-tablet")
+
+	for _, link := range []string{
+		"https://play.google.com/store/apps/details?id=solutions.saubeo.rdioScanner",
+		"https://apps.apple.com/us/app/rdio-scanner/id1563065667#?platform=iphone",
+	} {
+		if !strings.Contains(chapter, `href="`+link+`"`) {
+			t.Errorf("the phone-and-tablet chapter does not link the store at %q", link)
+		}
+	}
+}
+
+// The getting-help chapter names the discussions page. A reader told the page
+// exists needs the address to find it, so the chapter links it.
+func TestTheGettingHelpChapterLinksTheDiscussionsPage(t *testing.T) {
+	body := userGuidePath(t)
+
+	chapter := userGuideChapter(t, body, "ch-11-getting-help")
+
+	if !strings.Contains(chapter, `href="https://github.com/chuot/rdio-scanner/discussions"`) {
+		t.Errorf("the getting-help chapter names the discussions page but does not link it")
+	}
+}
+
 // The guide renders from itself: every address it reaches through is a
-// fragment or a data URI, its one stylesheet is inlined, and it carries no
+// fragment, a data URI, or one of the allow-listed addresses in
+// userGuideExternalLinks, its one stylesheet is inlined, and it carries no
 // script at all, so the reading works from an extracted archive, a mail
 // attachment, or a machine with no network.
 func TestTheUserGuideCarriesEverythingItRendersInsideItself(t *testing.T) {
 	body := userGuidePath(t)
 
 	for _, m := range regexp.MustCompile(`(?is)href="([^"]*)"`).FindAllStringSubmatch(body, -1) {
-		if !isSelfContained(m[1]) {
+		if !userGuideLinkAllowed(m[1]) {
 			t.Errorf("the guide reaches out to %q through an href", m[1])
 		}
 	}
@@ -982,7 +1068,7 @@ func TestTheGuideExplainsTheSystemType(t *testing.T) {
 		t.Errorf("the chapter prints %v as the type names, want %v", printed, userGuideSystemTypes)
 	}
 
-	glossary := userGuideChapter(t, body, "ch-11-quick-reference")
+	glossary := userGuideChapter(t, body, "ch-12-quick-reference")
 	if !regexp.MustCompile(`(?is)<th scope="row">\s*<em>\s*system type\b`).MatchString(glossary) {
 		t.Errorf("the quick-reference word list carries no row for the system type")
 	}
@@ -1115,7 +1201,7 @@ func TestTheGuideSaysAPausedFeedLeavesTheSearchRowPlayUnavailable(t *testing.T) 
 func TestTheQuickReferenceSaysLiveFeedReturnsAfterAStoppedRecording(t *testing.T) {
 	body := userGuidePath(t)
 
-	chapter := userGuideChapter(t, body, "ch-11-quick-reference")
+	chapter := userGuideChapter(t, body, "ch-12-quick-reference")
 
 	row := regexp.MustCompile(`(?is)<th scope="row">\s*<code>\s*LIVE FEED\s*</code>\s*</th>\s*<td>(.*?)</td>`).FindStringSubmatch(chapter)
 	if row == nil {
