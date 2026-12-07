@@ -135,7 +135,6 @@ func newConfig(args []string, exePath string, stdout io.Writer) (*Config, Config
 	fs.StringVar(&config.SslKeyFile, "ssl_key_file", "", "ssl PEM formated key")
 	fs.StringVar(&config.SslListen, "ssl_listen", "", "listening address for ssl")
 	fs.StringVar(&config.TrustedProxies, "trusted_proxies", "", "comma-separated proxy addresses (CIDR or bare) whose X-Forwarded-For is honored")
-	fs.BoolVar(&config.McpServer, "mcp_server", false, "serve the Model Context Protocol endpoint")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, ModeExit, usageError{err}
@@ -283,8 +282,6 @@ func (config *Config) applyIniFile() error {
 	overlayString(section, "ssl_listen", &config.SslListen)
 	overlayString(section, "trusted_proxies", &config.TrustedProxies)
 
-	overlayBool(section, "mcp_server", &config.McpServer)
-
 	if cost, err := section.Key("bcrypt_cost").Int(); err == nil {
 		config.BcryptCost = cost
 	} else {
@@ -305,14 +302,6 @@ func (config *Config) applyIniFile() error {
 
 func overlayString(section *ini.Section, key string, target *string) {
 	if v := section.Key(key).String(); len(v) > 0 {
-		*target = v
-	}
-}
-
-// overlayBool overlays one switch from the ini file: an absent key, or
-// one that does not read as a boolean, leaves the flag's value alone.
-func overlayBool(section *ini.Section, key string, target *bool) {
-	if v, err := section.Key(key).Bool(); err == nil {
 		*target = v
 	}
 }
@@ -416,12 +405,6 @@ func (config *Config) saveConfig() error {
 
 	if config.TrustedProxies != "" {
 		ini = append(ini, fmt.Sprintf("trusted_proxies = %s", config.TrustedProxies))
-	}
-
-	// The mcp_server key is saved only when it is on, like bcrypt_cost only
-	// when it differs from its default.
-	if config.McpServer {
-		ini = append(ini, "mcp_server = true")
 	}
 
 	if config.BcryptCost != defaultBcryptCost {

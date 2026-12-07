@@ -162,113 +162,58 @@ func TestConfigSaveWritesHostSectionForServerDatabases(t *testing.T) {
 	}
 }
 
-// the MCP surface stays off at the flag, the ini file, and the saved
-// file unless the operator asks for it.
-func TestMcpServerIsOffUnlessTheOperatorAsksForIt(t *testing.T) {
-	t.Run("the flag default is off", func(t *testing.T) {
+// The -mcp_server switch is gone from the command line: the flag is refused,
+// and a plain start holds no MCP switch of its own.
+func TestTheMcpServerFlagIsGone(t *testing.T) {
+	t.Run("the flag is refused", func(t *testing.T) {
+		baseDir := t.TempDir()
+
+		_, _, err := newConfig([]string{"-base_dir", baseDir, "-mcp_server"}, "", &bytes.Buffer{})
+		if err == nil {
+			t.Fatalf("newConfig accepted -mcp_server, want the flag refused: the switch is gone from the command line")
+		}
+
+		if !strings.Contains(err.Error(), "mcp_server") {
+			t.Errorf("refusal = %q, want it to name the flag the server no longer knows", err)
+		}
+	})
+
+	t.Run("a plain start holds no switch", func(t *testing.T) {
 		cfg, _ := newTestConfig(t)
 
 		if cfg.McpServer {
-			t.Errorf("McpServer = %v, want off: the surface is opt-in", cfg.McpServer)
-		}
-	})
-
-	t.Run("the flag turns it on", func(t *testing.T) {
-		cfg, _ := newTestConfig(t, "-mcp_server")
-
-		if !cfg.McpServer {
-			t.Errorf("McpServer = %v, want on: -mcp_server asked for the surface", cfg.McpServer)
-		}
-	})
-
-	t.Run("the ini file turns it on", func(t *testing.T) {
-		baseDir := t.TempDir()
-		writeFile(t, filepath.Join(baseDir, "mcp.ini"), "mcp_server = true\n")
-
-		cfg, _, err := newConfig([]string{"-base_dir", baseDir, "-config", "mcp.ini"}, "", &bytes.Buffer{})
-		if err != nil {
-			t.Fatalf("newConfig: %v", err)
-		}
-
-		if !cfg.McpServer {
-			t.Errorf("McpServer = %v, want on: the ini file names mcp_server = true", cfg.McpServer)
-		}
-	})
-
-	t.Run("an ini file without the key leaves it off", func(t *testing.T) {
-		baseDir := t.TempDir()
-		writeFile(t, filepath.Join(baseDir, "plain.ini"), "listen = :9000\n")
-
-		cfg, _, err := newConfig([]string{"-base_dir", baseDir, "-config", "plain.ini"}, "", &bytes.Buffer{})
-		if err != nil {
-			t.Fatalf("newConfig: %v", err)
-		}
-
-		if cfg.McpServer {
-			t.Errorf("McpServer = %v, want off: the ini file says nothing about the surface", cfg.McpServer)
+			t.Errorf("McpServer = %v, want off: a plain start holds no MCP switch", cfg.McpServer)
 		}
 	})
 }
 
-// -config_save writes the mcp_server key only when the switch is on.
-func TestConfigSaveWritesTheMcpSwitchOnlyWhenItIsOn(t *testing.T) {
-	off, _ := newTestConfig(t, "-config_save")
+// The mcp_server ini key is disregarded: a deployment whose file holds the key
+// reads it as if it were not there, and a save over that deployment writes no
+// key, so the key drains out of the file rather than carrying forward.
+func TestTheMcpIniKeyIsDisregarded(t *testing.T) {
+	baseDir := t.TempDir()
+	writeFile(t, filepath.Join(baseDir, "rdio-scanner.ini"), "mcp_server = true\n")
 
-	data, err := os.ReadFile(filepath.Join(off.BaseDir, "rdio-scanner.ini"))
+	cfg, _, err := newConfig([]string{"-base_dir", baseDir}, "", &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("newConfig: %v", err)
+	}
+
+	if cfg.McpServer {
+		t.Errorf("McpServer after reading the ini = %v, want off: the ini key is disregarded", cfg.McpServer)
+	}
+
+	if _, _, err := newConfig([]string{"-base_dir", baseDir, "-config_save"}, "", &bytes.Buffer{}); err != nil {
+		t.Fatalf("config_save: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(baseDir, "rdio-scanner.ini"))
 	if err != nil {
 		t.Fatalf("read saved ini: %v", err)
 	}
 
 	if strings.Contains(string(data), "mcp_server") {
-		t.Errorf("saved ini =\n%q\nwant no mcp_server line: the operator never asked for the surface", string(data))
-	}
-
-	on, _ := newTestConfig(t, "-mcp_server", "-config_save")
-
-	data, err = os.ReadFile(filepath.Join(on.BaseDir, "rdio-scanner.ini"))
-	if err != nil {
-		t.Fatalf("read saved ini: %v", err)
-	}
-
-	if !strings.Contains(string(data), "mcp_server = true") {
-		t.Errorf("saved ini =\n%q\nwant an mcp_server = true line", string(data))
-	}
-}
-
-// the saved file round-trips the MCP switch: an on deployment keeps the
-// surface after a restart, an off one keeps its absence.
-func TestTheMcpSwitchSurvivesTheSavedFileRoundTrip(t *testing.T) {
-	baseDir := t.TempDir()
-
-	first, _, err := newConfig([]string{"-base_dir", baseDir, "-mcp_server", "-config_save"}, "", &bytes.Buffer{})
-	if err != nil {
-		t.Fatalf("first start: %v", err)
-	}
-
-	second, _, err := newConfig([]string{"-base_dir", baseDir}, "", &bytes.Buffer{})
-	if err != nil {
-		t.Fatalf("second start: %v", err)
-	}
-
-	if !first.McpServer || !second.McpServer {
-		t.Errorf("McpServer after the round trip = first %v, second %v; want both on",
-			first.McpServer, second.McpServer)
-	}
-
-	other := t.TempDir()
-
-	if _, _, err := newConfig([]string{"-base_dir", other, "-config_save"}, "", &bytes.Buffer{}); err != nil {
-		t.Fatalf("third start: %v", err)
-	}
-
-	quiet, _, err := newConfig([]string{"-base_dir", other}, "", &bytes.Buffer{})
-	if err != nil {
-		t.Fatalf("fourth start: %v", err)
-	}
-
-	if quiet.McpServer {
-		t.Errorf("McpServer = %v, want off: a deployment that never asked for the surface stays without it",
-			quiet.McpServer)
+		t.Errorf("saved ini =\n%q\nwant no mcp_server line: the save carries no key forward", string(data))
 	}
 }
 
