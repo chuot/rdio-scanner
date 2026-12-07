@@ -531,7 +531,9 @@ func TestFigureNumbersCountUpInReadingOrder(t *testing.T) {
 
 // The phone-and-tablet chapter describes the notice that offers the native
 // applications. A reader who wants that notice to appear on their own device
-// must be able to reach both stores from the chapter that describes it.
+// must be able to reach both stores from the chapter that describes it, and
+// the links carry the stores' own badges — the same ones the notice on the
+// page shows — so they read as buttons, not as prose.
 func TestThePhoneChapterLinksBothAppStores(t *testing.T) {
 	body := userGuidePath(t)
 
@@ -541,9 +543,66 @@ func TestThePhoneChapterLinksBothAppStores(t *testing.T) {
 		"https://play.google.com/store/apps/details?id=solutions.saubeo.rdioScanner",
 		"https://apps.apple.com/us/app/rdio-scanner/id1563065667#?platform=iphone",
 	} {
-		if !strings.Contains(chapter, `href="`+link+`"`) {
+		anchor := regexp.MustCompile(`(?is)<a\b[^>]*href="` + regexp.QuoteMeta(link) + `"[^>]*>.*?</a>`).FindString(chapter)
+		if anchor == "" {
 			t.Errorf("the phone-and-tablet chapter does not link the store at %q", link)
+			continue
 		}
+
+		img := regexp.MustCompile(`(?is)<img\b[^>]*>`).FindString(anchor)
+		if img == "" {
+			t.Errorf("the store link at %q is a plain text link; it should carry the store's badge, as the notice on the page does", link)
+			continue
+		}
+
+		alt := regexp.MustCompile(`(?i)alt="([^"]*)"`).FindStringSubmatch(img)
+		if len(alt) < 2 || strings.TrimSpace(alt[1]) == "" {
+			t.Errorf("the store badge at %q carries no alternative text", link)
+		}
+
+		if !strings.Contains(img, `src="data:image/svg+xml`) {
+			t.Errorf("the store badge at %q is not inlined as a data URI, so a reader with no network gets an empty frame", link)
+		}
+	}
+}
+
+// The AI-agent chapter walks the reader through connecting: the steps live in
+// an ordered list, so a reader who has never connected an agent can follow
+// them in order. Connecting takes at least three steps — ask for the
+// connection, take the address, give it to the agent.
+func TestTheAgentChapterWalksTheReaderThroughConnecting(t *testing.T) {
+	body := userGuidePath(t)
+
+	chapter := userGuideChapter(t, body, "ch-08-ai-agent")
+
+	steps := regexp.MustCompile(`(?is)<ol\b[^>]*>.*?</ol>`).FindString(chapter)
+	if steps == "" {
+		t.Fatalf("the AI-agent chapter carries no ordered list of steps for connecting the agent")
+	}
+
+	count := len(regexp.MustCompile(`(?is)<li\b`).FindAllString(steps, -1))
+	if count < 3 {
+		t.Errorf("the AI-agent chapter's step list carries %d steps; connecting an agent takes at least three", count)
+	}
+}
+
+// The chapter's examples are the questions a reader would actually type. A
+// list of capability descriptions tells the reader what the agent holds; a
+// list of questions shows them what to do with it.
+func TestTheAgentChapterCarriesExampleQuestions(t *testing.T) {
+	body := userGuidePath(t)
+
+	chapter := userGuideChapter(t, body, "ch-08-ai-agent")
+
+	asked := 0
+	for _, m := range regexp.MustCompile(`(?is)<li\b[^>]*>(.*?)</li>`).FindAllStringSubmatch(chapter, -1) {
+		if strings.HasSuffix(strings.TrimSpace(stripTags(m[1])), "?") {
+			asked++
+		}
+	}
+
+	if asked < 4 {
+		t.Errorf("the AI-agent chapter carries %d example questions; a reader needs at least four to see what the agent is for", asked)
 	}
 }
 
