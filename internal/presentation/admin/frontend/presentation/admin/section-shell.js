@@ -10,6 +10,7 @@ const SECTION_LABELS = {
   dirwatch: 'Dirwatch',
   downstreams: 'Downstreams',
   groups: 'Groups',
+  mcp: 'MCP Server',
   options: 'Options',
   systems: 'Systems',
   tags: 'Tags',
