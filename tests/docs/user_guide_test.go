@@ -566,6 +566,33 @@ func TestThePhoneChapterLinksBothAppStores(t *testing.T) {
 	}
 }
 
+// The badges read as buttons, and buttons the chapter offers as a choice sit
+// in a list, not run into a paragraph between words. Each badge belongs in a
+// list item of its own, so the two stores read as the two choices they are.
+func TestThePhoneChapterListsTheStoreBadges(t *testing.T) {
+	body := userGuidePath(t)
+
+	chapter := userGuideChapter(t, body, "ch-09-phone-tablet")
+
+	items := regexp.MustCompile(`(?is)<li\b[^>]*>.*?</li>`).FindAllString(chapter, -1)
+
+	for _, link := range []string{
+		"https://play.google.com/store/apps/details?id=solutions.saubeo.rdioScanner",
+		"https://apps.apple.com/us/app/rdio-scanner/id1563065667#?platform=iphone",
+	} {
+		inItems := 0
+		for _, item := range items {
+			if strings.Contains(item, link) {
+				inItems++
+			}
+		}
+
+		if inItems != 1 {
+			t.Errorf("the store badge at %q sits in %d list items; each badge belongs in a list item of its own, not inline in a paragraph", link, inItems)
+		}
+	}
+}
+
 // The AI-agent chapter walks the reader through connecting: the steps live in
 // an ordered list, so a reader who has never connected an agent can follow
 // them in order. Connecting takes at least three steps — ask for the
@@ -586,18 +613,50 @@ func TestTheAgentChapterWalksTheReaderThroughConnecting(t *testing.T) {
 	}
 }
 
+// The steps end at the agent's own settings, and some agents keep those
+// settings as a block of text rather than a form. The chapter shows that
+// block — the shape many agents read, carrying the site's address and the
+// reader's own access code — so a reader whose agent asks for text can copy
+// the shape and put in their two values, instead of guessing at it.
+func TestTheAgentChapterShowsTheConnectionExample(t *testing.T) {
+	body := userGuidePath(t)
+
+	chapter := userGuideChapter(t, body, "ch-08-ai-agent")
+
+	block := regexp.MustCompile(`(?is)<pre\b[^>]*>\s*<code\b[^>]*>(.*?)</code>\s*</pre>`).FindStringSubmatch(chapter)
+	if len(block) < 2 {
+		t.Fatalf("the AI-agent chapter carries no example block of the agent's connection settings")
+	}
+
+	for _, want := range []string{"mcpServers", "/mcp", "X-Access-Code"} {
+		if !strings.Contains(block[1], want) {
+			t.Errorf("the AI-agent chapter's example block does not carry %q", want)
+		}
+	}
+}
+
 // The chapter's examples are the questions a reader would actually type. A
 // list of capability descriptions tells the reader what the agent holds; a
-// list of questions shows them what to do with it.
+// list of questions shows them what to do with it. A question that asks by
+// reference number teaches the reader to go hunting for numbers, when the
+// whole point is that the names the site carries are what they type.
 func TestTheAgentChapterCarriesExampleQuestions(t *testing.T) {
 	body := userGuidePath(t)
 
 	chapter := userGuideChapter(t, body, "ch-08-ai-agent")
 
 	asked := 0
-	for _, m := range regexp.MustCompile(`(?is)<li\b[^>]*>(.*?)</li>`).FindAllStringSubmatch(chapter, -1) {
-		if strings.HasSuffix(strings.TrimSpace(stripTags(m[1])), "?") {
-			asked++
+	for _, list := range regexp.MustCompile(`(?is)<ul\b[^>]*>.*?</ul>`).FindAllString(chapter, -1) {
+		for _, m := range regexp.MustCompile(`(?is)<li\b[^>]*>(.*?)</li>`).FindAllStringSubmatch(list, -1) {
+			question := strings.TrimSpace(stripTags(m[1]))
+
+			if strings.HasSuffix(question, "?") {
+				asked++
+			}
+
+			if number := regexp.MustCompile(`\d{3,}`).FindString(question); number != "" {
+				t.Errorf("the example %q asks by the number %s; the examples ask by the names the site carries, so a reader does not come away thinking a reference number is required", question, number)
+			}
 		}
 	}
 
@@ -1005,11 +1064,16 @@ func listenerSourceText(t *testing.T, file string) string {
 
 // Every name the guide prints in code type is a name the shipped application
 // prints: a caption, heading, label, message, or table header the reader can
-// find on the screen, transcribed from the application's own sources.
+// find on the screen, transcribed from the application's own sources. A block
+// of text the reader types in sits outside this rule: it is copied into the
+// reader's own agent, not found on a screen, so the code type inside a block
+// is not scanned.
 func TestEveryQuotedNameIsPrintedByTheApplication(t *testing.T) {
 	body := userGuidePath(t)
 
 	printed := " " + listenerPrintedText(t) + " "
+
+	body = regexp.MustCompile(`(?is)<pre\b[^>]*>.*?</pre>`).ReplaceAllString(body, " ")
 
 	for _, m := range regexp.MustCompile(`(?is)<code\b[^>]*>(.*?)</code>`).FindAllStringSubmatch(body, -1) {
 		name := strings.Join(strings.Fields(stripTags(m[1])), " ")
