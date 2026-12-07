@@ -278,4 +278,18 @@ describe('infrastructure/admin-api — MCP settings', () => {
         assert.deepEqual(JSON.parse(fakes.requests[0].options.body), { enabled: false, adminKey: 'a-new-key' });
         assert.deepEqual(res, { enabled: false, adminKey: 'a-new-key' });
     });
+
+    it('GET /api/admin/mcp/capabilities returns the grouped command list', async () => {
+        const fakes = createFakes();
+        const grouped = { groups: [{ kind: 'tool', capabilities: [{ name: 'list_systems', description: 'The systems.', reach: 'read-only tier and administrator', effect: 'read' }] }] };
+        fakes.respond('/api/admin/mcp/capabilities', 200, grouped);
+
+        const api = createAdminApi(fakes);
+
+        const res = await api.getMcpCapabilities();
+
+        assert.equal(fakes.requests[0].url, '/api/admin/mcp/capabilities');
+        assert.equal(fakes.requests[0].options.method, 'GET');
+        assert.deepEqual(res, grouped);
+    });
 });
