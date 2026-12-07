@@ -955,7 +955,10 @@ func TestTheServerSaysItStoppedOnceEvenWhenTwoGoroutinesStopIt(t *testing.T) {
 func TestStoppingTheServerClosesAnOpenAssistantSessionInsideTheShutdownBound(t *testing.T) {
 	srv := startedTestServer(t)
 
-	token := loginTheTestAdministrator(t, srv)
+	// the assistant carries the admin API key the server drew at its first
+	// start: the key opens the administrator tier on /mcp, and the session
+	// the login hands out is refused there.
+	key := storedMcpAdminKey(t, srv.db)
 
 	endpoint := httptest.NewServer(srv.routes)
 
@@ -963,7 +966,7 @@ func TestStoppingTheServerClosesAnOpenAssistantSessionInsideTheShutdownBound(t *
 	// shuts the server down mid recording and checks the writer kept working
 	t.Cleanup(endpoint.Close)
 
-	session := connectTheTestAssistant(t, endpoint.URL, token)
+	session := connectTheTestAssistant(t, endpoint.URL, key)
 
 	if open := openTestAssistantSessions(srv); open != 1 {
 		_ = session.Close()
@@ -1018,32 +1021,6 @@ func TestStoppingTheServerClosesAnOpenAssistantSessionInsideTheShutdownBound(t *
 		t.Fatal("the assistant's session answered a capability after the server stopped: the stop left an " +
 			"open session in front of a server that has stopped")
 	}
-}
-
-// a station that starts streaming after shutdown must not open a new
-// database connection: the test checks the late recording stays unwritten
-func loginTheTestAdministrator(t *testing.T, srv *Server) string {
-	t.Helper()
-
-	rec := srv.post("/api/admin/login", `{"password":"rdio-scanner"}`)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("login was answered %d: %s", rec.Code, rec.Body.String())
-	}
-
-	var answered struct {
-		Token string `json:"token"`
-	}
-
-	if err := json.Unmarshal(rec.Body.Bytes(), &answered); err != nil {
-		t.Fatalf("the login answer is not the answer the login endpoint gives: %v", err)
-	}
-
-	if answered.Token == "" {
-		t.Fatalf("the login answer carries no session: %s", rec.Body.String())
-	}
-
-	return answered.Token
 }
 
 // the station list is cached in memory and rebuilt when the catalog

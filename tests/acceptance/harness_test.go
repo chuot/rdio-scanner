@@ -804,6 +804,29 @@ func readOptionValue(t *testing.T, db *sql.DB, key string) string {
 	return value
 }
 
+// theAdminAPIKey is the key the server drew and stored at its first start, read
+// out of the options store the way the first-start step leaves it: the value
+// sits there as a JSON string, like every other option value. A journey holds
+// it to present to /mcp raw in Authorization, the way an operator's assistant
+// is configured to.
+func theAdminAPIKey(t *testing.T, srv *journeyServer) string {
+	t.Helper()
+
+	raw := readOptionValue(t, srv.db, "mcpAdminKey")
+
+	var key string
+
+	if err := json.Unmarshal([]byte(raw), &key); err != nil {
+		t.Fatalf("the stored admin API key is %s, want the JSON string the options store it as: %v", raw, err)
+	}
+
+	if key == "" {
+		t.Fatal("the server stored an empty admin API key: the first-start step draws one")
+	}
+
+	return key
+}
+
 // waitForLogMessage waits for the server to have written a log entry with exactly this message.
 func waitForLogMessage(t *testing.T, db *sql.DB, message string) {
 	t.Helper()

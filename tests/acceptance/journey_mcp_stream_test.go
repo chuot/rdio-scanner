@@ -39,6 +39,7 @@ func TestAnAssistantSessionOutlivesTheRequestDeadlineTheAdministratorsRequestKee
 	srv := startedJourneyServer(t)
 
 	token := srv.loginAnswered(t)
+	key := theAdminAPIKey(t, srv)
 
 	endpoint := httptest.NewServer(srv.server)
 
@@ -48,7 +49,7 @@ func TestAnAssistantSessionOutlivesTheRequestDeadlineTheAdministratorsRequestKee
 
 	opened := time.Now()
 
-	session := theAssistantConnected(t, endpoint.URL, token)
+	session := theAssistantConnected(t, endpoint.URL, key)
 
 	// the session works, and the administrator's page works, before anything is locked.
 	callTheAssistant(t, session, "list_systems")
@@ -123,16 +124,16 @@ func TestAnAssistantSessionOutlivesTheRequestDeadlineTheAdministratorsRequestKee
 }
 
 // theAssistantConnected is an assistant holding a session against the running server,
-// signed in with the administrator's session credential, its message stream left
+// carrying the admin API key the deployment stored, its message stream left
 // open: that stream is what the bounds are measured against.
-func theAssistantConnected(t *testing.T, endpoint, token string) *mcp.ClientSession {
+func theAssistantConnected(t *testing.T, endpoint, key string) *mcp.ClientSession {
 	t.Helper()
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "acceptance-journey", Version: "1"}, nil)
 
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint:   endpoint + "/mcp",
-		HTTPClient: &http.Client{Transport: signedInWith(token)},
+		HTTPClient: &http.Client{Transport: signedInWith(key)},
 	}, nil)
 	if err != nil {
 		t.Fatalf("connecting the assistant to the running server: %v", err)
@@ -143,10 +144,10 @@ func theAssistantConnected(t *testing.T, endpoint, token string) *mcp.ClientSess
 	return session
 }
 
-// signedInWith is the transport that puts the administrator's session credential on
-// every assistant request, the way the assistant's configuration lines do.
-func signedInWith(token string) http.RoundTripper {
-	return credentialRoundTripper{token: token}
+// signedInWith is the transport that puts the admin API key on every assistant
+// request, raw in Authorization, the way the assistant's configuration lines do.
+func signedInWith(key string) http.RoundTripper {
+	return credentialRoundTripper{token: key}
 }
 
 type credentialRoundTripper struct {

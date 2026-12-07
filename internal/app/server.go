@@ -428,8 +428,11 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 
 	// mcpKey is the same startup rule for the admin API key the /mcp surface admits
 	// administrators with: drawn once, stored beside the signing secret, and left
-	// where it is at every start after the first.
-	s.mcpKey = application.NewEnsureMcpAdminKeyHandler(persistence.NewMcpSettings(s.db, s.dialect))
+	// where it is at every start after the first. The surface reads the same store
+	// per request to decide the administrator tier with the stored key.
+	mcpSettings := persistence.NewMcpSettings(s.db, s.dialect)
+
+	s.mcpKey = application.NewEnsureMcpAdminKeyHandler(mcpSettings)
 
 	s.settings = &listenerSettings{accesses: accesses, options: options}
 
@@ -580,15 +583,15 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		// MCP lines land in the operator's log view, filed under the
 		// surface's subsystem and echoed like every other writer's lines:
 		// same repository, clock, and view.
-		Logger:  slog.New(mcpbackend.NewLogViewHandler(s.logs, s.clock)),
-		Session: application.NewCheckAdminSessionHandler(tokensAdapter),
-		Resolve: resolveAccess,
-		Trusted: s.trusted,
-		Config:  application.NewGetConfigHandler(s.repos),
-		Logs:    application.NewSearchLogsHandler(s.logs, s.clock),
-		Call:    application.NewGetCallQueryHandler(calls),
-		Search:  application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
-		Clock:   s.clock,
+		Logger:      slog.New(mcpbackend.NewLogViewHandler(s.logs, s.clock)),
+		McpSettings: mcpSettings,
+		Resolve:     resolveAccess,
+		Trusted:     s.trusted,
+		Config:      application.NewGetConfigHandler(s.repos),
+		Logs:        application.NewSearchLogsHandler(s.logs, s.clock),
+		Call:        application.NewGetCallQueryHandler(calls),
+		Search:      application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
+		Clock:       s.clock,
 
 		Section:    application.NewUpdateConfigurationSectionHandler(configurationPorts),
 		SubSection: application.NewUpdateSystemSubSectionHandler(configurationPorts),
