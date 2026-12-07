@@ -1290,6 +1290,77 @@ func TestServerKeepsTheSigningSecretItPutOnRecord(t *testing.T) {
 	}
 }
 
+// a fresh server draws its admin API key at the first start and puts it on
+// record, and the key it drew reaches no line of the log view
+func TestServerDrawsAnAdminKeyAtItsFirstStart(t *testing.T) {
+	srv := startedTestServer(t)
+
+	key := storedMcpAdminKey(t, srv.db)
+
+	if key == "" {
+		t.Fatal("the first start left no admin API key on record, want the key the server had to make")
+	}
+
+	if stored := storedMcpEnabled(t, srv.db); stored != "true" {
+		t.Errorf("the stored switch = %s, want the surface served by default", stored)
+	}
+
+	const query = `SELECT "message" FROM "logs"`
+
+	rows, err := srv.db.Query(query)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+
+	defer rows.Close()
+
+	for rows.Next() {
+		var message string
+
+		if err := rows.Scan(&message); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+
+		if strings.Contains(message, key) {
+			t.Errorf("the log view names the admin API key in the line %q, want the key stored and never logged",
+				message)
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+// the key is drawn once: a second start over the same database keeps the key
+// the first start put on record, and writes nothing over it
+func TestServerKeepsTheAdminKeyItPutOnRecord(t *testing.T) {
+	baseDir := t.TempDir()
+
+	first := startedTestServerIn(t, baseDir)
+
+	key := storedMcpAdminKey(t, first.db)
+	rows := countRows(t, first.db, `SELECT COUNT(*) FROM "options"`)
+
+	if key == "" {
+		t.Fatal("the first start left no admin API key on record, want the key the server had to make")
+	}
+
+	first.stop(context.Background())
+
+	second := startedTestServerIn(t, baseDir)
+
+	if again := storedMcpAdminKey(t, second.db); again != key {
+		t.Error("the admin API key on record after the second start is a different one, want the one the first " +
+			"start wrote: a new key locks out every client presenting the stored one")
+	}
+
+	if got := countRows(t, second.db, `SELECT COUNT(*) FROM "options"`); got != rows {
+		t.Errorf("the options table has %d rows after the second start, want the %d the first start left: a "+
+			"key that is already on record is left there", got, rows)
+	}
+}
+
 // the test drives the endpoint rather than the catalog directly, because
 // the endpoint is the one that keeps a cached copy
 func TestServerReportsTheDamageALegacyMigrationLeftBehind(t *testing.T) {
@@ -2128,6 +2199,49 @@ func storedSecret(t *testing.T, db *sql.DB) string {
 	}
 
 	return secret
+}
+
+// storedMcpAdminKey reads the raw admin API key value out of the options table,
+// the way the first-start step leaves it.
+func storedMcpAdminKey(t *testing.T, db *sql.DB) string {
+	t.Helper()
+
+	const query = `SELECT "value" FROM "options" WHERE "key" = 'mcpAdminKey'`
+
+	var raw sql.NullString
+
+	if err := db.QueryRow(query).Scan(&raw); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+
+	if !raw.Valid {
+		return ""
+	}
+
+	var key string
+
+	if err := json.Unmarshal([]byte(raw.String), &key); err != nil {
+		t.Fatalf("the stored admin API key is %s, want the JSON string the options store it as: %v",
+			raw.String, err)
+	}
+
+	return key
+}
+
+// storedMcpEnabled reads the raw stored switch value, which a fresh deployment
+// has none of until the first MCP settings write.
+func storedMcpEnabled(t *testing.T, db *sql.DB) string {
+	t.Helper()
+
+	const query = `SELECT "value" FROM "options" WHERE "key" = 'mcpEnabled'`
+
+	var raw string
+
+	if err := db.QueryRow(query).Scan(&raw); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+
+	return raw
 }
 
 func (s *Server) get(path string) *httptest.ResponseRecorder {

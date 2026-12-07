@@ -89,6 +89,11 @@ type Server struct {
 	// with and puts it on record, so the key outlives the process that made it.
 	signing *application.EnsureAdminSigningSecretHandler
 
+	// mcpKey is the startup step that gives the server an admin API key for the /mcp
+	// surface and puts it on record, so clients presenting it keep reaching the
+	// administrator tier across restarts.
+	mcpKey *application.EnsureMcpAdminKeyHandler
+
 	// logs is the log the whole server writes into, including the server's own notices.
 	logs ports.LogRepository
 
@@ -421,6 +426,11 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 	// options the server is running with.
 	s.signing = application.NewEnsureAdminSigningSecretHandler(options, options, s.logs, s.clock)
 
+	// mcpKey is the same startup rule for the admin API key the /mcp surface admits
+	// administrators with: drawn once, stored beside the signing secret, and left
+	// where it is at every start after the first.
+	s.mcpKey = application.NewEnsureMcpAdminKeyHandler(persistence.NewMcpSettings(s.db, s.dialect))
+
 	s.settings = &listenerSettings{accesses: accesses, options: options}
 
 	changes := &listenerChanges{}
@@ -677,6 +687,13 @@ func (s *Server) Start(ctx context.Context) error {
 	// fresh random key whenever the stored one was unusable and never wrote it down, so
 	// sessions died at every start. This step makes and records a key once.
 	if _, err := s.signing.Handle(ctx, application.EnsureAdminSigningSecretCommand{}); err != nil {
+		return err
+	}
+
+	// The admin API key follows the same rule: the first start draws one and puts it on
+	// record, and every start after the first leaves it there, because a key drawn
+	// again would lock out every client presenting the stored one.
+	if _, err := s.mcpKey.Handle(ctx, application.EnsureMcpAdminKeyCommand{}); err != nil {
 		return err
 	}
 

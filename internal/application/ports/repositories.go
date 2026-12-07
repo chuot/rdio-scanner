@@ -223,6 +223,16 @@ type SigningSecretStore interface {
 	StoreSecret(ctx context.Context, secret string) error
 }
 
+// McpSettingsStore holds the server's MCP settings — the switch that says whether
+// the /mcp surface is served, and the key the administrator presents to reach
+// the administrator tier — as their own settings stored beside the signing
+// secret, outside every configuration section. The persistence adapter satisfies
+// this with two rows of the options store.
+type McpSettingsStore interface {
+	ReadMcpSettings(ctx context.Context) (domain.McpSettings, error)
+	StoreMcpSettings(ctx context.Context, settings domain.McpSettings) error
+}
+
 // LogSearchPage is the log view's envelope: the total number of entries the criteria
 // match, the span of time everything that matches covers, and the matching entries.
 type LogSearchPage struct {

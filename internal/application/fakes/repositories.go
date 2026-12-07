@@ -925,6 +925,40 @@ func (options *Options) StoreSecret(ctx context.Context, secret string) error {
 	return nil
 }
 
+// McpSettings is an in-memory MCP settings store.
+type McpSettings struct {
+	Stored  domain.McpSettings
+	Err     error
+	SaveErr error
+
+	// Writes counts what StoreMcpSettings recorded, so a test can assert a step
+	// that had no key to draw wrote nothing.
+	Writes int
+}
+
+var _ ports.McpSettingsStore = (*McpSettings)(nil)
+
+// ReadMcpSettings returns the stored settings.
+func (settings *McpSettings) ReadMcpSettings(ctx context.Context) (domain.McpSettings, error) {
+	if settings.Err != nil {
+		return domain.McpSettings{}, settings.Err
+	}
+
+	return settings.Stored, nil
+}
+
+// StoreMcpSettings records the settings.
+func (settings *McpSettings) StoreMcpSettings(ctx context.Context, next domain.McpSettings) error {
+	if settings.SaveErr != nil {
+		return settings.SaveErr
+	}
+
+	settings.Writes++
+	settings.Stored = next
+
+	return nil
+}
+
 // Logs is an in-memory log repository. Entries sit behind a mutex because
 // failing goroutines write logs while tests read them from another goroutine.
 type Logs struct {
