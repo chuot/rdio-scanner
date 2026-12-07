@@ -1242,10 +1242,11 @@ disagree.</p>
 
   <h3>Flags only the command line can carry</h3>
 
-  <p>The next group of flags configures the listener — the name it advertises
-  to your phone and the device name the desktop app expects — plus the flags
-  that write or validate the ini file itself. None of these are stored in the
-  ini file or editable from the admin interface.</p>
+  <p>The next group of flags selects what the same command line does beyond
+  starting the server: drive a running server from the command line, manage
+  the server as an operating system service, run the database maintenance
+  tasks, report the version, or write the ini file itself. None of these are
+  stored in the ini file or editable from the admin interface.</p>
 
   <div class="tbl-wrap">
   <table class="flags">
@@ -1284,8 +1285,7 @@ disagree.</p>
 
   <h3>What <code>-config_save</code> does to your file</h3>
 
-  <p>The two ini-only flags in the table above behave very differently, and
-  mixing them up loses work.</p>
+  <p>A deployment ini file looks like this:</p>
   <pre><code>db_type = postgresql
 db_host = db.internal
 db_name = rdioscanner
@@ -1304,12 +1304,9 @@ bcrypt_cost = 12</code></pre>
   survive it — keep notes outside the ini, or re-add them after each save. If
   the target file does not exist yet, <code>-config_save</code>
   creates it.</p>
-  <p><code>-config_validate</code> changes nothing. It parses the named file
-  the way a startup parse would and reports what it finds. That makes it the
-  safe check to run after hand-editing: validate first, restart second. Both
-  flags stop the normal startup path — the server does not open a port or a
-  database while it validates or saves. Use <code>-config</code> on its own if
-  you just want to start the server pointing at an ini file that lives
+  <p><code>-config_save</code> does not start a server: it writes the file and
+  exits without opening a port or a database. Use <code>-config</code> on its
+  own if you just want to start the server pointing at an ini file that lives
   somewhere other than beside the executable.</p>
 
   <h3>The system sections</h3>
