@@ -196,8 +196,7 @@ func New(deps Deps) *Server {
 }
 
 // Register hangs the surface on the mux the composition root is building its
-// routes on. The root calls this only when the configuration names the
-// surface.
+// routes on.
 func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle(EndpointPath, s.handler)
 }

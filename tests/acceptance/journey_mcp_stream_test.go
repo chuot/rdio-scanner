@@ -25,8 +25,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"rdio-scanner/internal/app"
 )
 
 // the assistant session journey weighs the request bound against a long-lived session:
@@ -38,7 +36,7 @@ import (
 const requestBound = 25 * time.Second
 
 func TestAnAssistantSessionOutlivesTheRequestDeadlineTheAdministratorsRequestKeeps(t *testing.T) {
-	srv := startedServerNamingTheAssistant(t)
+	srv := startedJourneyServer(t)
 
 	token := srv.loginAnswered(t)
 
@@ -122,30 +120,6 @@ func TestAnAssistantSessionOutlivesTheRequestDeadlineTheAdministratorsRequestKee
 	}
 
 	callTheAssistant(t, session, "list_systems")
-}
-
-// startedServerNamingTheAssistant is the journey's server with the assistant's
-// endpoint named in its configuration, the endpoint this journey measures.
-func startedServerNamingTheAssistant(t *testing.T) *journeyServer {
-	t.Helper()
-
-	base := t.TempDir()
-
-	config := journeyConfigIn(base)
-	config.McpServer = true
-
-	srv, err := app.New(config)
-	if err != nil {
-		t.Fatalf("app.New: %v", err)
-	}
-
-	t.Cleanup(func() { srv.Close() })
-
-	if err := srv.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	return &journeyServer{server: srv, base: base, db: openTestDatabase(t, base)}
 }
 
 // theAssistantConnected is an assistant holding a session against the running server,

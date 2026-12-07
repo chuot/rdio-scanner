@@ -29,7 +29,7 @@ import (
 // subsystem, and that view must never carry a session credential: it is shared freely.
 
 func TestTheAssistantsWorkIsInTheLogViewTheOperatorFiltersBySubsystem(t *testing.T) {
-	srv := startedServerNamingTheAssistant(t)
+	srv := startedJourneyServer(t)
 
 	token := srv.loginAnswered(t)
 

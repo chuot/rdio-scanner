@@ -54,27 +54,18 @@ import (
 	mcpbackend "rdio-scanner/internal/presentation/mcp/backend"
 )
 
-// the listener bind must fail when the port is already taken: starting a
-// second server on one port is refused, not silently accepted
-func TestTheMcpEndpointIsServedOnlyWhenTheConfigurationNamesIt(t *testing.T) {
-	off := startedTestServer(t)
+// the MCP surface is on by default: a server no configuration ever named
+// still answers the endpoint, and answers it as the endpoint, not as the
+// bundle an unmatched path falls through to
+func TestTheMcpEndpointIsServedWithoutBeingAskedFor(t *testing.T) {
+	srv := startedTestServer(t)
 
-	unmatched := off.get("/a/path/that/is/not/an/endpoint")
-	mcpOff := off.get("/mcp")
+	unmatched := srv.get("/a/path/that/is/not/an/endpoint")
+	endpoint := srv.get("/mcp")
 
-	if mcpOff.Code != unmatched.Code {
-		t.Errorf("GET /mcp with the switch off = %d, want the answer an unmatched path gets (%d): "+
-			"the server must not register the MCP route when the operator never asked for it",
-			mcpOff.Code, unmatched.Code)
-	}
-
-	on := startedTestServerWithTheMcpSurface(t)
-
-	mcpOn := on.get("/mcp")
-
-	if mcpOn.Code == unmatched.Code && bytes.Equal(mcpOn.Body.Bytes(), unmatched.Body.Bytes()) {
-		t.Errorf("GET /mcp with the switch on reached the application bundle, want the MCP endpoint to "+
-			"answer its own path: %s", mcpOn.Body.String())
+	if endpoint.Code == unmatched.Code && bytes.Equal(endpoint.Body.Bytes(), unmatched.Body.Bytes()) {
+		t.Errorf("GET /mcp reached the application bundle, want the MCP endpoint to "+
+			"answer its own path: %s", endpoint.Body.String())
 	}
 }
 
@@ -962,7 +953,7 @@ func TestTheServerSaysItStoppedOnceEvenWhenTwoGoroutinesStopIt(t *testing.T) {
 // while the server answers requests, and the test is about what the
 // writer sees when the server closes the database underneath it
 func TestStoppingTheServerClosesAnOpenAssistantSessionInsideTheShutdownBound(t *testing.T) {
-	srv := startedTestServerWithTheMcpSurface(t)
+	srv := startedTestServer(t)
 
 	token := loginTheTestAdministrator(t, srv)
 
@@ -2049,28 +2040,6 @@ func startedTestServer(t *testing.T) *Server {
 	t.Helper()
 
 	srv := testServer(t)
-
-	if err := srv.Start(context.Background()); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-
-	return srv
-}
-
-// the archiver reads the station's stream from the catalog, so the test
-// drives a station present in the catalog and absent from the
-func startedTestServerWithTheMcpSurface(t *testing.T) *Server {
-	t.Helper()
-
-	cfg := testConfigIn(t.TempDir(), io.Discard)
-	cfg.McpServer = true
-
-	srv, err := New(cfg)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	t.Cleanup(func() { srv.stop(context.Background()) })
 
 	if err := srv.Start(context.Background()); err != nil {
 		t.Fatalf("start: %v", err)

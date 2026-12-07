@@ -146,9 +146,9 @@ type Server struct {
 	// reports no uptime instead of an uptime counted backwards from the Unix epoch.
 	runtime *runtimeState
 
-	// mcpSurface is the Model Context Protocol endpoint, built only when the configuration
-	// names it. An assistant holding a session is a connection the server took over and
-	// has to end itself, the same reason the listener and admin sockets are ended here.
+	// mcpSurface is the Model Context Protocol endpoint, built on every server. An
+	// assistant holding a session is a connection the server took over and has to end
+	// itself, the same reason the listener and admin sockets are ended here.
 	mcpSurface *mcpbackend.Server
 
 	routes http.Handler
@@ -559,34 +559,33 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 	// one address guessing at several surfaces spends one budget.
 	resolveAccess := application.NewResolveAccessQueryHandler(accesses, s.logs, s.clock)
 
-	// The Model Context Protocol surface is built only when the configuration names it. It
-	// answers with the same use cases the administrator's page and the listener socket
-	// answer with, adds no use case of its own, and reaches no socket.
-	if s.config.McpServer {
-		s.mcpSurface = mcpbackend.New(mcpbackend.Deps{
-			Version: s.config.Version,
-			Docker:  os.Getenv("DOCKER") != "",
+	// The Model Context Protocol surface is built on every server: the endpoint an AI
+	// assistant administers the deployment through serves /mcp from start-up. It answers
+	// with the same use cases the administrator's page and the listener socket answer
+	// with, adds no use case of its own, and reaches no socket.
+	s.mcpSurface = mcpbackend.New(mcpbackend.Deps{
+		Version: s.config.Version,
+		Docker:  os.Getenv("DOCKER") != "",
 
-			// MCP lines land in the operator's log view, filed under the
-			// surface's subsystem and echoed like every other writer's lines:
-			// same repository, clock, and view.
-			Logger:  slog.New(mcpbackend.NewLogViewHandler(s.logs, s.clock)),
-			Session: application.NewCheckAdminSessionHandler(tokensAdapter),
-			Resolve: resolveAccess,
-			Trusted: s.trusted,
-			Config:  application.NewGetConfigHandler(s.repos),
-			Logs:    application.NewSearchLogsHandler(s.logs, s.clock),
-			Call:    application.NewGetCallQueryHandler(calls),
-			Search:  application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
-			Clock:   s.clock,
+		// MCP lines land in the operator's log view, filed under the
+		// surface's subsystem and echoed like every other writer's lines:
+		// same repository, clock, and view.
+		Logger:  slog.New(mcpbackend.NewLogViewHandler(s.logs, s.clock)),
+		Session: application.NewCheckAdminSessionHandler(tokensAdapter),
+		Resolve: resolveAccess,
+		Trusted: s.trusted,
+		Config:  application.NewGetConfigHandler(s.repos),
+		Logs:    application.NewSearchLogsHandler(s.logs, s.clock),
+		Call:    application.NewGetCallQueryHandler(calls),
+		Search:  application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
+		Clock:   s.clock,
 
-			Section:    application.NewUpdateConfigurationSectionHandler(configurationPorts),
-			SubSection: application.NewUpdateSystemSubSectionHandler(configurationPorts),
-			AddUser:    application.NewAddAccessUserHandler(accessUserPorts),
-			RemoveUser: application.NewRemoveAccessUserHandler(accessUserPorts),
-			Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
-		})
-	}
+		Section:    application.NewUpdateConfigurationSectionHandler(configurationPorts),
+		SubSection: application.NewUpdateSystemSubSectionHandler(configurationPorts),
+		AddUser:    application.NewAddAccessUserHandler(accessUserPorts),
+		RemoveUser: application.NewRemoveAccessUserHandler(accessUserPorts),
+		Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
+	})
 
 	mux := http.NewServeMux()
 

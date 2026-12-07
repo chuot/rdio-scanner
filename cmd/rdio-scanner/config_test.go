@@ -162,45 +162,29 @@ func TestConfigSaveWritesHostSectionForServerDatabases(t *testing.T) {
 	}
 }
 
-// The -mcp_server switch is gone from the command line: the flag is refused,
-// and a plain start holds no MCP switch of its own.
+// The -mcp_server switch is gone from the command line: the flag is refused.
 func TestTheMcpServerFlagIsGone(t *testing.T) {
-	t.Run("the flag is refused", func(t *testing.T) {
-		baseDir := t.TempDir()
+	baseDir := t.TempDir()
 
-		_, _, err := newConfig([]string{"-base_dir", baseDir, "-mcp_server"}, "", &bytes.Buffer{})
-		if err == nil {
-			t.Fatalf("newConfig accepted -mcp_server, want the flag refused: the switch is gone from the command line")
-		}
+	_, _, err := newConfig([]string{"-base_dir", baseDir, "-mcp_server"}, "", &bytes.Buffer{})
+	if err == nil {
+		t.Fatalf("newConfig accepted -mcp_server, want the flag refused: the switch is gone from the command line")
+	}
 
-		if !strings.Contains(err.Error(), "mcp_server") {
-			t.Errorf("refusal = %q, want it to name the flag the server no longer knows", err)
-		}
-	})
-
-	t.Run("a plain start holds no switch", func(t *testing.T) {
-		cfg, _ := newTestConfig(t)
-
-		if cfg.McpServer {
-			t.Errorf("McpServer = %v, want off: a plain start holds no MCP switch", cfg.McpServer)
-		}
-	})
+	if !strings.Contains(err.Error(), "mcp_server") {
+		t.Errorf("refusal = %q, want it to name the flag the server no longer knows", err)
+	}
 }
 
 // The mcp_server ini key is disregarded: a deployment whose file holds the key
-// reads it as if it were not there, and a save over that deployment writes no
-// key, so the key drains out of the file rather than carrying forward.
+// starts as if the key were not there, and a save over that deployment writes
+// no key, so the key drains out of the file rather than carrying forward.
 func TestTheMcpIniKeyIsDisregarded(t *testing.T) {
 	baseDir := t.TempDir()
 	writeFile(t, filepath.Join(baseDir, "rdio-scanner.ini"), "mcp_server = true\n")
 
-	cfg, _, err := newConfig([]string{"-base_dir", baseDir}, "", &bytes.Buffer{})
-	if err != nil {
-		t.Fatalf("newConfig: %v", err)
-	}
-
-	if cfg.McpServer {
-		t.Errorf("McpServer after reading the ini = %v, want off: the ini key is disregarded", cfg.McpServer)
+	if _, _, err := newConfig([]string{"-base_dir", baseDir}, "", &bytes.Buffer{}); err != nil {
+		t.Fatalf("newConfig over a deployment whose ini holds the mcp_server key: %v: the key is disregarded, not refused", err)
 	}
 
 	if _, _, err := newConfig([]string{"-base_dir", baseDir, "-config_save"}, "", &bytes.Buffer{}); err != nil {
