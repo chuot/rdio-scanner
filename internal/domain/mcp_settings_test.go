@@ -16,6 +16,7 @@
 package domain
 
 import (
+	"regexp"
 	"testing"
 )
 
@@ -64,5 +65,36 @@ func TestDrawnMcpSettingsKeepTheKeyTheyAlreadyHold(t *testing.T) {
 
 	if settings.AdminKey != kept.AdminKey {
 		t.Errorf("AdminKey = %q, want %q kept exactly", settings.AdminKey, kept.AdminKey)
+	}
+}
+
+// The drawn key is a version-4 UUID in the canonical form, the same shape the
+// browser's generator writes: a key that left the shape here would be refused
+// by every client that checks the form, and would not be the form the admin
+// webapp's own draws are held to.
+func TestGenerateAdminKeyDrawsAVersion4UUID(t *testing.T) {
+	const form = `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`
+
+	pattern := regexp.MustCompile(form)
+
+	seen := make(map[string]bool)
+
+	for draw := 0; draw < 1000; draw++ {
+		key := GenerateAdminKey()
+
+		if len(key) != 36 {
+			t.Fatalf("a drawn key is %d characters, want 36: %q", len(key), key)
+		}
+
+		if !pattern.MatchString(key) {
+			t.Fatalf("a drawn key is not the version-4 UUID form: %q", key)
+		}
+
+		seen[key] = true
+	}
+
+	if len(seen) != 1000 {
+		t.Errorf("1000 draws produced %d distinct keys, want 1000: a repeated draw is a source of entropy that "+
+			"is not one", len(seen))
 	}
 }
