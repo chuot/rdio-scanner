@@ -616,13 +616,14 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 	// recorded-call capability, open to any client under the server's GNU General Public
 	// License. A deployment without the MCP surface still answers call history.
 	callsAPI := callsbackend.NewCalls(callsbackend.CallsDeps{
-		Call:    application.NewGetCallQueryHandler(calls),
-		Clock:   s.clock,
-		Logs:    s.logs,
-		Resolve: resolveAccess,
-		Search:  application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
-		Session: application.NewCheckAdminSessionHandler(tokensAdapter),
-		Trusted: s.trusted,
+		AdminKey: application.NewCheckMcpAdminKeyHandler(mcpSettings),
+		Call:     application.NewGetCallQueryHandler(calls),
+		Clock:    s.clock,
+		Logs:     s.logs,
+		Resolve:  resolveAccess,
+		Search:   application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
+		Session:  application.NewCheckAdminSessionHandler(tokensAdapter),
+		Trusted:  s.trusted,
 	})
 
 	callsAPI.Register(mux)

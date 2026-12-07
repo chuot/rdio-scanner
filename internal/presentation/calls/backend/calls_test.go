@@ -221,6 +221,133 @@ func TestSearchEndpointAcceptsAnAdministratorSessionAsTheWholeHistory(t *testing
 	}
 }
 
+// The stored admin API key opens the call history on all three endpoints, with the whole history in
+// view: the key's caller is unscoped, as the session's is. The server is made restricted, so the
+// unscoped view is told apart from the anonymous one, and the call read is the one on the system a
+// scoped access would be turned away from.
+func TestEndpointsAdmitTheStoredAdminKeyWithTheWholeHistory(t *testing.T) {
+	fixture := newCallsFixture(t)
+
+	fixture.mcpSettings.Stored = domain.McpSettings{Enabled: true, AdminKey: fixtureAdminKey}
+	fixture.seedAccessList(t, scopedTo(systemOneRef))
+
+	for _, request := range []callsRequest{
+		{method: http.MethodPost, path: "/api/calls/search", token: fixtureAdminKey, body: `{}`},
+		{method: http.MethodGet, path: "/api/calls/3", token: fixtureAdminKey},
+		{method: http.MethodGet, path: "/api/calls/3/audio", token: fixtureAdminKey},
+	} {
+		rec := fixture.serve(request)
+
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s %s with the stored admin key = %d, want the answer: %s",
+				request.method, request.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	rec := fixture.serve(callsRequest{method: http.MethodPost, path: "/api/calls/search", token: fixtureAdminKey, body: `{}`})
+
+	var answered struct {
+		Count uint `json:"count"`
+	}
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &answered); err != nil {
+		t.Fatalf("the search answer is not a page: %v", err)
+	}
+
+	if answered.Count != 3 {
+		t.Errorf("count = %d, want the whole history: the key's caller is unscoped, as the session's is: %s",
+			answered.Count, rec.Body.String())
+	}
+}
+
+// With the switch off the stored key is refused at the call history surface, the way it is refused
+// at /mcp: the refusal is the funnel's own, and on a restricted server a refused caller is one the
+// server turns away.
+func TestEndpointsRefuseTheStoredAdminKeyWhileTheSwitchIsOff(t *testing.T) {
+	fixture := newCallsFixture(t)
+
+	fixture.mcpSettings.Stored = domain.McpSettings{Enabled: false, AdminKey: fixtureAdminKey}
+	fixture.seedAccessList(t, wildcardScope())
+
+	for _, request := range []callsRequest{
+		{method: http.MethodPost, path: "/api/calls/search", token: fixtureAdminKey, body: `{}`},
+		{method: http.MethodGet, path: "/api/calls/1", token: fixtureAdminKey},
+		{method: http.MethodGet, path: "/api/calls/1/audio", token: fixtureAdminKey},
+	} {
+		rec := fixture.serve(request)
+
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s with the stored key while the switch is off = %d, want %d",
+				request.method, request.path, rec.Code, http.StatusUnauthorized)
+		}
+	}
+}
+
+// A key that is not on record is answered the way a credential-less caller is: refused on a
+// restricted server with the very answer the credential-less caller gets, so a caller is told
+// neither that the key shape exists nor which credential failed.
+func TestEndpointsAnswerAKeyThatIsNotOnRecordAsACredentiallessCaller(t *testing.T) {
+	fixture := newCallsFixture(t)
+
+	fixture.mcpSettings.Stored = domain.McpSettings{Enabled: true, AdminKey: fixtureAdminKey}
+	fixture.seedAccessList(t, wildcardScope())
+
+	refused := fixture.serve(callsRequest{method: http.MethodPost, path: "/api/calls/search", token: "not-the-stored-key", body: `{}`})
+	credentialless := fixture.serve(callsRequest{method: http.MethodPost, path: "/api/calls/search", body: `{}`})
+
+	if refused.Code != credentialless.Code || refused.Body.String() != credentialless.Body.String() {
+		t.Errorf("a key that is not on record was answered %d %q, want the credential-less caller's %d %q: "+
+			"the two refusals must be indistinguishable",
+			refused.Code, refused.Body.String(), credentialless.Code, credentialless.Body.String())
+	}
+}
+
+// On a server that asks nobody for a code, a key that is not on record falls to the anonymous
+// tier: the refusal of a credential is the absence of one, and the anonymous tier answers.
+func TestEndpointsFallToTheAnonymousTierForAKeyThatIsNotOnRecordOnAnUnrestrictedServer(t *testing.T) {
+	fixture := newCallsFixture(t)
+
+	fixture.mcpSettings.Stored = domain.McpSettings{Enabled: true, AdminKey: fixtureAdminKey}
+
+	rec := fixture.serve(callsRequest{method: http.MethodPost, path: "/api/calls/search", token: "not-the-stored-key", body: `{}`})
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a key that is not on record on an unrestricted server = %d, want the anonymous caller's page: %s",
+			rec.Code, rec.Body.String())
+	}
+
+	var answered struct {
+		Count uint `json:"count"`
+	}
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &answered); err != nil {
+		t.Fatalf("the search answer is not a page: %v", err)
+	}
+
+	if answered.Count != 3 {
+		t.Errorf("count = %d, want the anonymous tier's whole history: the refused key changed nothing: %s",
+			answered.Count, rec.Body.String())
+	}
+}
+
+// A settings store that cannot be read fails the key check, not the request: the funnel refuses
+// the key and carries on to the access code, and a restricted server turns the caller away with
+// its own refusal rather than a failure status.
+func TestEndpointsRefuseTheKeyWhenTheSettingsCannotBeRead(t *testing.T) {
+	fixture := newCallsFixture(t)
+
+	fixture.mcpSettings.Stored = domain.McpSettings{Enabled: true, AdminKey: fixtureAdminKey}
+	fixture.mcpSettings.Err = errFixture
+	fixture.seedAccessList(t, wildcardScope())
+
+	rec := fixture.serve(callsRequest{method: http.MethodPost, path: "/api/calls/search", token: fixtureAdminKey, body: `{}`})
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("the stored key with an unreadable settings store = %d, want the funnel's refusal: %s",
+			rec.Code, rec.Body.String())
+	}
+}
+
 // An access whose date has passed is refused, the way the listener socket refuses it: the code is
 // real, it belongs to this deployment, and it no longer opens anything.
 func TestEndpointsRefuseAnExpiredAccessCode(t *testing.T) {

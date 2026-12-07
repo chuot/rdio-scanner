@@ -40,6 +40,10 @@ const (
 	// tests seed this one access, and the scoped tests name the systems it grants.
 	listenerCode  = "753159"
 	listenerIdent = "dispatch-desk"
+
+	// fixtureAdminKey is the admin API key on record in the settings store the tests seed, in the
+	// version-4 UUID form both draw paths take.
+	fixtureAdminKey = "9b2f6c1a-4d8e-4f3b-a7c5-0e1d2b3f4a56"
 )
 
 // The two systems the fixture's history is spread over, named by the references clients use.
@@ -53,14 +57,15 @@ const (
 // callsFixture is a server whose call history, configuration, access list, sessions, and log are the
 // in-memory stand-ins the application tests use, reached through the real endpoints.
 type callsFixture struct {
-	calls    *fakes.Calls
-	systems  *fakes.Systems
-	groups   *fakes.Groups
-	tags     *fakes.Tags
-	accesses *fakes.Accesses
-	logs     *fakes.Logs
-	tokens   *fakes.Tokens
-	clock    *fakes.Clock
+	calls       *fakes.Calls
+	systems     *fakes.Systems
+	groups      *fakes.Groups
+	tags        *fakes.Tags
+	accesses    *fakes.Accesses
+	logs        *fakes.Logs
+	tokens      *fakes.Tokens
+	mcpSettings *fakes.McpSettings
+	clock       *fakes.Clock
 
 	routes http.Handler
 }
@@ -69,14 +74,15 @@ func newCallsFixture(t *testing.T) *callsFixture {
 	t.Helper()
 
 	fixture := &callsFixture{
-		calls:    fakes.NewCalls(),
-		systems:  &fakes.Systems{Stored: domain.Systems{fixtureSystem(systemOneRef), fixtureSystem(systemTwoRef)}},
-		groups:   &fakes.Groups{Stored: domain.Groups{{ID: 1, Label: "Fire"}}},
-		tags:     &fakes.Tags{Stored: domain.Tags{{ID: 3, Label: "Fire Dispatch"}}},
-		accesses: &fakes.Accesses{},
-		logs:     &fakes.Logs{},
-		tokens:   fakes.NewTokens(),
-		clock:    fakes.NewClock(fixtureTime),
+		calls:       fakes.NewCalls(),
+		systems:     &fakes.Systems{Stored: domain.Systems{fixtureSystem(systemOneRef), fixtureSystem(systemTwoRef)}},
+		groups:      &fakes.Groups{Stored: domain.Groups{{ID: 1, Label: "Fire"}}},
+		tags:        &fakes.Tags{Stored: domain.Tags{{ID: 3, Label: "Fire Dispatch"}}},
+		accesses:    &fakes.Accesses{},
+		logs:        &fakes.Logs{},
+		tokens:      fakes.NewTokens(),
+		mcpSettings: &fakes.McpSettings{},
+		clock:       fakes.NewClock(fixtureTime),
 	}
 
 	// The administrator is already logged in: the call history endpoints accept an open
@@ -101,13 +107,14 @@ func (fixture *callsFixture) buildRoutes() http.Handler {
 	mux := http.NewServeMux()
 
 	NewCalls(CallsDeps{
-		Call:    application.NewGetCallQueryHandler(fixture.calls),
-		Clock:   fixture.clock,
-		Logs:    fixture.logs,
-		Resolve: application.NewResolveAccessQueryHandler(fixture.accesses, fixture.logs, fixture.clock),
-		Search:  application.NewSearchCallsQueryHandler(fixture.calls, fixture.systems, fixture.groups, fixture.tags),
-		Session: application.NewCheckAdminSessionHandler(fixture.tokens),
-		Trusted: trustedLocalhostProxy(),
+		AdminKey: application.NewCheckMcpAdminKeyHandler(fixture.mcpSettings),
+		Call:     application.NewGetCallQueryHandler(fixture.calls),
+		Clock:    fixture.clock,
+		Logs:     fixture.logs,
+		Resolve:  application.NewResolveAccessQueryHandler(fixture.accesses, fixture.logs, fixture.clock),
+		Search:   application.NewSearchCallsQueryHandler(fixture.calls, fixture.systems, fixture.groups, fixture.tags),
+		Session:  application.NewCheckAdminSessionHandler(fixture.tokens),
+		Trusted:  trustedLocalhostProxy(),
 	}).Register(mux)
 
 	return mux
