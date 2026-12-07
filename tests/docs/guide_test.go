@@ -1319,8 +1319,9 @@ var httpMethods = map[string]bool{
 
 // The word the guide uses for each credential the contract names.
 var credentialWords = map[string]string{
-	"adminJwt":   "session",
-	"accessCode": "access code",
+	"adminJwt":    "session",
+	"accessCode":  "access code",
+	"adminMcpKey": "administrator API key",
 }
 
 // publishedEndpoints reads the contract's endpoints with the credential each takes and
@@ -1425,7 +1426,7 @@ func TestTheEndpointsTheGuideTabulatesAreTheEndpointsTheContractPublishes(t *tes
 				t.Fatalf("the contract names the %s credential, which the guide's vocabulary does not know", scheme)
 			}
 
-			if !strings.Contains(strings.ToLower(cell), word) {
+			if !strings.Contains(strings.ToLower(cell), strings.ToLower(word)) {
 				t.Errorf("the guide's endpoint table says %s takes %q, the contract publishes it with the %s credential", key, cell, scheme)
 			}
 		}

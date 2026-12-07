@@ -222,6 +222,13 @@ test('raw-JWT bearer-less security scheme is declared and applied', () => {
         continue;
       }
 
+      // the MCP surface takes the administrator's own key or a listener access code
+      if (path === '/mcp') {
+        assert.deepEqual(operation.security, [{ adminMcpKey: [] }, { accessCode: [] }],
+          `${method.toUpperCase()} ${path} must accept the MCP key or the access code`);
+        continue;
+      }
+
       if (CALL_PATHS[path]) {
         // the document names both principals, adminJwt and accessCode, not one credential
         assert.deepEqual(operation.security, [{ adminJwt: [] }, { accessCode: [] }],
@@ -232,6 +239,43 @@ test('raw-JWT bearer-less security scheme is declared and applied', () => {
       assert.deepEqual(operation.security, [{ adminJwt: [] }], `${method.toUpperCase()} ${path} missing adminJwt security`);
     }
   }
+});
+
+// the MCP Server section's endpoints and the surface they configure: the
+// administrator's key opens the surface's administrator tier, a listener access
+// code the read-only one, and the section's save body carries the key the server
+// refuses to save without
+test('the MCP administrator key is declared as a security scheme', () => {
+  const scheme = doc.components?.securitySchemes?.adminMcpKey;
+
+  assert.ok(scheme, 'components.securitySchemes.adminMcpKey is missing');
+  assert.equal(scheme.type, 'apiKey');
+  assert.equal(scheme.in, 'header');
+  assert.equal(scheme.name, 'Authorization');
+});
+
+test('the MCP surface is documented with its three methods and its two credentials', () => {
+  for (const method of ['get', 'post', 'delete']) {
+    const operation = doc.paths?.['/mcp']?.[method];
+
+    assert.ok(operation, `missing ${method.toUpperCase()} /mcp`);
+    assert.deepEqual(operation.security, [{ adminMcpKey: [] }, { accessCode: [] }],
+      `${method.toUpperCase()} /mcp must accept the MCP key or the access code`);
+  }
+});
+
+test('the MCP settings save body requires the key the server refuses to save without', () => {
+  const put = doc.paths?.['/api/admin/mcp']?.put;
+
+  assert.ok(put, 'missing PUT /api/admin/mcp');
+
+  const body = put.requestBody?.content?.['application/json']?.schema;
+
+  assert.equal(body?.$ref, '#/components/schemas/AdminMcpSettingsRequest',
+    'the save body must reference AdminMcpSettingsRequest');
+  assert.ok(doc.components?.schemas?.AdminMcpSettingsRequest, 'missing schema AdminMcpSettingsRequest');
+  assert.ok(doc.components.schemas.AdminMcpSettingsRequest.required?.includes('adminKey'),
+    'the save body must require adminKey: the server refuses a keyless save');
 });
 
 test('section responses reference the config entity schemas', () => {

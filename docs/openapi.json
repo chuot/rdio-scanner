@@ -3,7 +3,7 @@
   "info": {
     "title": "Rdio Scanner API",
     "version": "8.0.0",
-    "description": "The complete entry-point surface of the Rdio Scanner server: the administrator REST surface (authentication, whole-config access, per-section config endpoints, alerts, logs, password change, access user management), the two call ingestion endpoints, the call history endpoints (search, one call, one recording), the two static applications, and the two WebSocket surfaces. Admin REST auth: raw JWT in the Authorization header, no Bearer prefix; HTTP 401 on invalid/expired token. The ingestion endpoints authenticate with the key form field. The WebSocket surfaces are documented as components.x-websockets (OpenAPI 3.1 has no native WebSocket construct): the listener protocol on any path, chosen by the Upgrade header, and the administrator configuration socket on /api/admin/config."
+    "description": "The complete entry-point surface of the Rdio Scanner server: the administrator REST surface (authentication, whole-config access, per-section config endpoints, alerts, logs, password change, access user management), the two call ingestion endpoints, the call history endpoints (search, one call, one recording), the model context protocol surface on /mcp and the MCP Server section that configures it, the two static applications, and the two WebSocket surfaces. Admin REST auth: raw JWT in the Authorization header, no Bearer prefix; HTTP 401 on invalid/expired token. The ingestion endpoints authenticate with the key form field. The model context protocol surface authenticates with the administrator API key from the MCP Server section or a listener access code; the section's endpoints authenticate with the administrator session. The WebSocket surfaces are documented as components.x-websockets (OpenAPI 3.1 has no native WebSocket construct): the listener protocol on any path, chosen by the Upgrade header, and the administrator configuration socket on /api/admin/config."
   },
   "servers": [
     {
@@ -822,6 +822,125 @@
         "description": "Read the live status of this server. The administrator's landing page is built from this read alone. It answers GET and nothing else: it reads, and a page that could write through it would be a page that could stop the server."
       }
     },
+    "/api/admin/mcp": {
+      "get": {
+        "summary": "Read the MCP Server section",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMcpSettings"
+                }
+              }
+            },
+            "description": "The stored settings: whether the surface answers, and the administrator API key the section carries."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "No valid session token in the Authorization header."
+          },
+          "405": {
+            "description": "Method not answered by this endpoint."
+          },
+          "417": {
+            "description": "Stored settings read failure."
+          },
+          "503": {
+            "description": "The server is shutting down."
+          }
+        },
+        "description": "Read the MCP Server section: the switch and the administrator API key the section shows in its field. The key is the credential the model context protocol surface's administrator tier takes."
+      },
+      "put": {
+        "summary": "Save the MCP Server section",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminMcpSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMcpSettings"
+                }
+              }
+            },
+            "description": "The settings as saved."
+          },
+          "400": {
+            "description": "The body does not read."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "No valid session token in the Authorization header."
+          },
+          "405": {
+            "description": "Method not answered by this endpoint."
+          },
+          "417": {
+            "description": "Stored settings read failure."
+          },
+          "422": {
+            "description": "The save is refused: the body carries no key, and the server refuses a keyless save."
+          },
+          "503": {
+            "description": "The server is shutting down."
+          }
+        },
+        "description": "Save the MCP Server section. The switch takes effect the moment the save lands, with no restart either way: the server reads the stored settings on every request to the surface. The key the body carries replaces the stored one, and the old key is refused at once."
+      }
+    },
+    "/api/admin/mcp/capabilities": {
+      "get": {
+        "summary": "List the capabilities the surface carries",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMcpCapabilities"
+                }
+              }
+            },
+            "description": "Every capability the server carries, grouped by kind: tools, resources, resource templates, and prompts."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "No valid session token in the Authorization header."
+          },
+          "405": {
+            "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "The server is shutting down."
+          }
+        },
+        "description": "List every capability the model context protocol surface carries, read live from the capability catalog so the list cannot drift from what the server answers. The list is served with the switch off: it names what the surface carries, and the section shows it either way."
+      }
+    },
     "/api/admin/password": {
       "post": {
         "summary": "Change the admin password",
@@ -1527,6 +1646,119 @@
         "description": "Upload one trunk-recorder call: the JSON sidecar in the meta field, the recording in the audio field, and the key field carrying the apikey credential."
       }
     },
+    "/mcp": {
+      "post": {
+        "summary": "Speak the model context protocol: one JSON-RPC 2.0 message",
+        "security": [
+          {
+            "adminMcpKey": []
+          },
+          {
+            "accessCode": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "A single JSON-RPC 2.0 message: the surface carries no batching."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reply to the message: application/json for a direct answer, text/event-stream when the message opens a stream on the session."
+          },
+          "202": {
+            "description": "The message was accepted and carries no reply to send back on this request."
+          },
+          "400": {
+            "description": "The message does not read: an unacceptable Accept header, an empty or malformed body, or a protocol version the server does not speak."
+          },
+          "401": {
+            "description": "No credential the gate accepts: the administrator API key in the Authorization header, or a listener access code in X-Access-Code. A server that asks nobody for a code answers an anonymous caller the read-only tier."
+          },
+          "404": {
+            "description": "The session the Mcp-Session-Id header names is unknown or closing."
+          },
+          "415": {
+            "description": "The body does not carry the content type the message asks for."
+          },
+          "503": {
+            "description": "The server is shutting down."
+          }
+        },
+        "description": "The model context protocol surface, the entry point a session opens: one JSON-RPC 2.0 message per request. The administrator API key from the MCP Server section opens the administrator tier, a listener access code the read-only one. While the section's switch is off the path answers as any unmatched path does: the server reads the stored switch on every request, so a save takes effect at once, with no restart either way."
+      },
+      "get": {
+        "summary": "Open the session's server-sent event stream",
+        "security": [
+          {
+            "adminMcpKey": []
+          },
+          {
+            "accessCode": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The server-sent event stream of the session the Mcp-Session-Id header names, for the server-initiated messages the session receives."
+          },
+          "400": {
+            "description": "The request does not read: a missing Mcp-Session-Id header, or an unacceptable Accept header."
+          },
+          "401": {
+            "description": "No credential the gate accepts: the administrator API key in the Authorization header, or a listener access code in X-Access-Code."
+          },
+          "404": {
+            "description": "The session the Mcp-Session-Id header names is unknown or closing."
+          },
+          "503": {
+            "description": "The server is shutting down."
+          }
+        },
+        "description": "Open the server-sent event stream of one session, the way the session hears the server without asking."
+      },
+      "delete": {
+        "summary": "Close the session",
+        "security": [
+          {
+            "adminMcpKey": []
+          },
+          {
+            "accessCode": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The session is closed."
+          },
+          "400": {
+            "description": "The request does not read: a missing Mcp-Session-Id header, or an unacceptable Accept header."
+          },
+          "401": {
+            "description": "No credential the gate accepts: the administrator API key in the Authorization header, or a listener access code in X-Access-Code."
+          },
+          "404": {
+            "description": "The session the Mcp-Session-Id header names is unknown or closing."
+          },
+          "503": {
+            "description": "The server is shutting down."
+          }
+        },
+        "description": "Close the session the Mcp-Session-Id header names, ending its stream and forgetting its state."
+      }
+    },
     "/": {
       "get": {
         "summary": "Scanner webapp: the single-page application bundle",
@@ -1598,7 +1830,13 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-Access-Code",
-        "description": "A listener access code, the same credential the listener socket asks a restricted server for. Accepted by the call history endpoints only, beside the administrator session. A server with no access list answers these endpoints to an anonymous caller. A code is a credential: the server never files one in its log, and refuses a guessing address once the address spent its attempts."
+        "description": "A listener access code, the same credential the listener socket asks a restricted server for. Accepted by the call history endpoints and the model context protocol surface, beside the administrator session and the administrator API key. A server with no access list answers these endpoints to an anonymous caller. A code is a credential: the server never files one in its log, and refuses a guessing address once the address spent its attempts."
+      },
+      "adminMcpKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "The administrator API key from the MCP Server section: the raw key in the Authorization header, no Bearer prefix, the same presentation as the administrator session. The section's regenerate control draws a new key and refuses the old one. Accepted by the model context protocol surface beside the listener access code: the key opens the administrator tier, the access code the read-only one."
       }
     },
     "responses": {
@@ -2762,6 +3000,115 @@
           "pos": {
             "type": "integer",
             "description": "The position of this unit in the call, counting from zero."
+          }
+        }
+      },
+      "AdminMcpSettings": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "adminKey"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the model context protocol surface answers: the section's switch. The server reads the stored switch on every request, so a save takes effect at once."
+          },
+          "adminKey": {
+            "type": "string",
+            "description": "The administrator API key the surface's administrator tier takes: the raw key in the Authorization header, no Bearer prefix."
+          }
+        }
+      },
+      "AdminMcpSettingsRequest": {
+        "type": "object",
+        "required": [
+          "adminKey"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "The switch: true answers the surface; false, or absent, leaves it answering as any unmatched path does."
+          },
+          "adminKey": {
+            "type": "string",
+            "description": "The key to store, replacing the stored one. The server refuses a save that carries none."
+          }
+        }
+      },
+      "AdminMcpCapabilities": {
+        "type": "object",
+        "required": [
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "description": "The capability catalog, grouped by kind. Kinds with no entries carry no group.",
+            "items": {
+              "$ref": "#/components/schemas/AdminMcpCapabilityGroup"
+            }
+          }
+        }
+      },
+      "AdminMcpCapabilityGroup": {
+        "type": "object",
+        "required": [
+          "kind",
+          "capabilities"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "The kind of the capabilities this group names.",
+            "enum": [
+              "tool",
+              "resource",
+              "resource-template",
+              "prompt"
+            ]
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminMcpCapability"
+            }
+          }
+        }
+      },
+      "AdminMcpCapability": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "reach",
+          "effect"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The capability's name: what an assistant calls it."
+          },
+          "description": {
+            "type": "string",
+            "description": "What the capability does, in the words the capability catalog states."
+          },
+          "reach": {
+            "type": "string",
+            "description": "Who may reach the capability through the surface.",
+            "enum": [
+              "administrator only",
+              "read-only tier and administrator"
+            ]
+          },
+          "effect": {
+            "type": "string",
+            "description": "What reaching the capability does.",
+            "enum": [
+              "read",
+              "write",
+              "destructive"
+            ]
           }
         }
       }

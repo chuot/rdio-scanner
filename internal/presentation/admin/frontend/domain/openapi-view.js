@@ -12,6 +12,7 @@ const GROUPS = [
   { title: 'Password', icon: 'lock', match: (path) => path === '/api/admin/password' },
   { title: 'Users', icon: 'person', match: (path) => path.startsWith('/api/admin/user-') },
   { title: 'Capture', icon: 'cloud_upload', match: (path) => path === '/api/call-upload' || path === '/api/trunk-recorder-call-upload' },
+  { title: 'MCP Server', icon: 'smart_toy', match: (path) => path === '/mcp' || path.startsWith('/api/admin/mcp') },
   { title: 'Applications', icon: 'apps', match: (path) => path === '/' || path === '/admin' || path === '/admin/' },
 ];
 

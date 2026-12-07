@@ -143,6 +143,59 @@ func TestTheContractDeclaresTheModelContextProtocolSurface(t *testing.T) {
 	}
 }
 
+// TestTheContractDeclaresTheModelContextProtocolAdminSurface proves the contract names
+// the MCP Server section's two endpoints and describes the shapes they answer with,
+// keyed to the payloads the section's own code writes.
+func TestTheContractDeclaresTheModelContextProtocolAdminSurface(t *testing.T) {
+	paths := contractPaths(t)
+
+	for _, path := range []string{"/api/admin/mcp", "/api/admin/mcp/capabilities"} {
+		if _, ok := paths[path]; !ok {
+			t.Errorf("the server answers the MCP Server section at %q, which the published contract does not declare", path)
+		}
+	}
+
+	// Each response schema is held to the payload the section writes in both directions:
+	// every key the payload carries is declared, and every declared key is one the
+	// payload carries.
+	for _, pair := range []struct {
+		schema string
+		model  any
+	}{
+		{"AdminMcpSettings", dto.AdminMcpReply{}},
+		{"AdminMcpCapabilities", dto.AdminMcpCapabilitiesReply{}},
+		{"AdminMcpCapabilityGroup", dto.AdminMcpCapabilityGroup{}},
+		{"AdminMcpCapability", dto.AdminMcpCapability{}},
+	} {
+		declared := contractSchema(t, pair.schema)
+		written := jsonKeysOf(t, pair.model)
+
+		for _, key := range written {
+			if _, ok := declared[key]; !ok {
+				t.Errorf("the MCP Server section writes the field %q of its %s, which the published contract does not declare",
+					key, pair.schema)
+			}
+		}
+
+		for key := range declared {
+			found := false
+
+			for _, writtenKey := range written {
+				if key == writtenKey {
+					found = true
+
+					break
+				}
+			}
+
+			if !found {
+				t.Errorf("the published contract declares the field %q of its %s, which the MCP Server section never writes",
+					key, pair.schema)
+			}
+		}
+	}
+}
+
 // TestTheContractDeclaresEveryLogCriterionTheServerReads proves the criteria a log client
 // is told it may send are the criteria the server reads and echoes back.
 func TestTheContractDeclaresEveryLogCriterionTheServerReads(t *testing.T) {

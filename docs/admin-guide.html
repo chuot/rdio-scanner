@@ -3025,6 +3025,9 @@ rm -f ${basename}.*</code></pre>
       <tr><td><code>GET /api/admin/alerts</code></td><td>session</td><td>The named alert oscillator sequences the alert selects list.</td></tr>
       <tr><td><code>POST /api/admin/logs</code></td><td>session</td><td>Searches the log: sort order, date, level, subsystem, text, and paging.</td></tr>
       <tr><td><code>GET /api/admin/status</code></td><td>session</td><td>Reads what the server is doing right now: uptime, open connections, the watchers actually running, the calls waiting out a hold, the last 24 hours of calls, and the errors and warnings the log holds. The dashboard is built from this read.</td></tr>
+      <tr><td><code>GET /api/admin/mcp</code></td><td>session</td><td>Reads the MCP Server section: whether the surface answers, and the administrator API key.</td></tr>
+      <tr><td><code>PUT /api/admin/mcp</code></td><td>session</td><td>Saves the MCP Server section: the switch takes effect the moment the save lands, and the key the body carries replaces the stored one.</td></tr>
+      <tr><td><code>GET /api/admin/mcp/capabilities</code></td><td>session</td><td>Lists every capability the surface carries, grouped by kind, read live from the capability catalog.</td></tr>
       <tr><td><code>POST /api/admin/password</code></td><td>session</td><td>Changes the administrator password. The current password is verified.</td></tr>
       <tr><td><code>POST /api/admin/user-add</code></td><td>session</td><td>Adds a listener access code, with its ident, expiration, limit, and scope.</td></tr>
       <tr><td><code>POST /api/admin/user-remove</code></td><td>session</td><td>Removes every access code sharing the user name the body names.</td></tr>
@@ -3033,6 +3036,9 @@ rm -f ${basename}.*</code></pre>
       <tr><td><code>GET /api/calls/{callId}/audio</code></td><td>session or access code</td><td>One recording.</td></tr>
       <tr><td><code>POST /api/call-upload</code></td><td>the <code>key</code> field</td><td>Uploads a call as multipart form fields.</td></tr>
       <tr><td><code>POST /api/trunk-recorder-call-upload</code></td><td>the <code>key</code> field</td><td><strong>Deprecated.</strong> Uploads a trunk-recorder call: the JSON sidecar in <code>meta</code>, the recording in <code>audio</code>. A future release removes it; post the same call to <code>/api/call-upload</code> as form fields.</td></tr>
+      <tr><td><code>POST /mcp</code></td><td>administrator API key or access code</td><td>Speaks the model context protocol: one JSON-RPC 2.0 message per request, as <a href="#ch-17-mcp-server">chapter 17</a> describes.</td></tr>
+      <tr><td><code>GET /mcp</code></td><td>administrator API key or access code</td><td>Opens the server-sent event stream of one session.</td></tr>
+      <tr><td><code>DELETE /mcp</code></td><td>administrator API key or access code</td><td>Closes one session.</td></tr>
       <tr><td><code>GET /</code></td><td>nothing</td><td>The scanner webapp.</td></tr>
       <tr><td><code>GET /admin</code></td><td>nothing</td><td>Redirects to <code>/admin/</code>, so the interface's relative addresses resolve inside its own subtree.</td></tr>
       <tr><td><code>GET /admin/</code></td><td>nothing</td><td>The administration interface.</td></tr>
