@@ -17,8 +17,10 @@ package application
 
 import (
 	"context"
+	"errors"
 
 	"rdio-scanner/internal/application/ports"
+	"rdio-scanner/internal/domain"
 )
 
 // EnsureMcpAdminKeyOutcome reports what the server decided about its admin API key.
@@ -84,4 +86,74 @@ func (handler *EnsureMcpAdminKeyHandler) Handle(ctx context.Context, cmd EnsureM
 	}
 
 	return EnsureMcpAdminKeyResult{Outcome: EnsureMcpAdminKeyStored}, nil
+}
+
+// GetMcpSettingsQuery reads the server's MCP settings: the switch and the admin
+// API key as the store holds them, which is what the administrator's section is
+// populated from.
+type GetMcpSettingsQuery struct{}
+
+// GetMcpSettingsHandler reads the MCP settings for the administrator's page.
+type GetMcpSettingsHandler struct {
+	settings ports.McpSettingsStore
+}
+
+// NewGetMcpSettingsHandler builds the handler from the port it needs: the store
+// the settings live in.
+func NewGetMcpSettingsHandler(settings ports.McpSettingsStore) *GetMcpSettingsHandler {
+	return &GetMcpSettingsHandler{settings: settings}
+}
+
+// Handle reads the stored settings and reports them as they stand.
+func (handler *GetMcpSettingsHandler) Handle(ctx context.Context, query GetMcpSettingsQuery) (domain.McpSettings, error) {
+	return handler.settings.ReadMcpSettings(ctx)
+}
+
+// ErrNoMcpAdminKey refuses a save with no key: the store holds a key an
+// administrator can present, and an empty one would admit an empty header.
+var ErrNoMcpAdminKey = errors.New("no admin API key submitted")
+
+// UpdateMcpSettingsCommand saves the MCP settings an administrator submitted:
+// the switch and the key, both, because the section is saved whole.
+type UpdateMcpSettingsCommand struct {
+	// Enabled is the switch as the section holds it after the save.
+	Enabled bool
+
+	// AdminKey is the key the section carries: the stored one when it was not
+	// regenerated, the drawn one when it was.
+	AdminKey string
+}
+
+// UpdateMcpSettingsHandler saves the MCP settings and applies them: the store
+// takes what was submitted, and the surface's open sessions end, so a switch
+// turned off leaves no session standing and a key that changes leaves no
+// session the old key opened alive.
+type UpdateMcpSettingsHandler struct {
+	settings ports.McpSettingsStore
+	sessions ports.McpSessions
+}
+
+// NewUpdateMcpSettingsHandler builds the handler from the two ports it needs:
+// the store the settings live in and the sessions a save closes.
+func NewUpdateMcpSettingsHandler(settings ports.McpSettingsStore, sessions ports.McpSessions) *UpdateMcpSettingsHandler {
+	return &UpdateMcpSettingsHandler{settings: settings, sessions: sessions}
+}
+
+// Handle stores what was submitted and closes the surface's sessions. A save
+// with no key is refused before anything is written; a store failure leaves the
+// sessions standing, because the switch never landed; a close failure is
+// reported, so the administrator is told the save did not fully take effect.
+func (handler *UpdateMcpSettingsHandler) Handle(ctx context.Context, cmd UpdateMcpSettingsCommand) error {
+	if cmd.AdminKey == "" {
+		return ErrNoMcpAdminKey
+	}
+
+	if err := handler.settings.StoreMcpSettings(ctx, domain.McpSettings{
+		Enabled:  cmd.Enabled,
+		AdminKey: cmd.AdminKey,
+	}); err != nil {
+		return err
+	}
+
+	return handler.sessions.CloseSessions(ctx)
 }

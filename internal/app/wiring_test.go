@@ -615,3 +615,76 @@ func (pruned *recordedPruning) Handle(ctx context.Context, cmd application.Prune
 
 	return application.PruneOldCallsResult{}, nil
 }
+
+// The switch in the MCP Server section decides, per request, whether the
+// assistant endpoint answers at all: the gate reads the stored settings on every
+// request, and a switch that is off — or a store that cannot be read — leaves
+// /mcp answering as any unmatched path does, through the fallback the
+// catch-all routes to.
+
+// The assistant endpoint answers while the section's switch is on: the gate
+// hands the request to the surface, and the surface's answer is what arrives.
+func TestTheAssistantEndpointAnswersWhileTheSwitchIsOn(t *testing.T) {
+	surface := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	})
+
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	gate := mcpSwitch(&fakes.McpSettings{Stored: domain.McpSettings{Enabled: true}}, surface, fallback)
+
+	rec := httptest.NewRecorder()
+
+	gate.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/mcp", nil))
+
+	if rec.Code != http.StatusAccepted {
+		t.Errorf("status = %d, want the surface's answer: the switch is on", rec.Code)
+	}
+}
+
+// With the switch off, /mcp answers as any unmatched path does: the gate routes
+// the request to the fallback, and the surface is never asked.
+func TestTheAssistantEndpointAnswersAsAnUnmatchedPathWhenTheSwitchIsOff(t *testing.T) {
+	surface := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the surface answered a request the switch should have turned away")
+	})
+
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	gate := mcpSwitch(&fakes.McpSettings{Stored: domain.McpSettings{Enabled: false}}, surface, fallback)
+
+	rec := httptest.NewRecorder()
+
+	gate.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/mcp", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want the fallback's answer: the switch is off", rec.Code)
+	}
+}
+
+// A store that cannot be read answers as the switch off does: a page or a knock
+// about /mcp is answered as an unmatched path rather than with a failure, the
+// same way a server that never had the surface answers.
+func TestTheAssistantEndpointAnswersAsAnUnmatchedPathWhenTheSettingsCannotBeRead(t *testing.T) {
+	surface := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the surface answered a request whose settings could not be read")
+	})
+
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	gate := mcpSwitch(&fakes.McpSettings{Err: fmt.Errorf("the options table is unreadable")}, surface, fallback)
+
+	rec := httptest.NewRecorder()
+
+	gate.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/mcp", nil))
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want the fallback's answer: the settings could not be read", rec.Code)
+	}
+}

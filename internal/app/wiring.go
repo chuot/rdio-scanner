@@ -364,6 +364,25 @@ func catchAll(listener http.Handler, app http.Handler) http.HandlerFunc {
 	}
 }
 
+// mcpSwitch gates the assistant endpoint by the switch in the MCP Server section:
+// every request reads the stored settings, and the surface answers only while the
+// switch is on, so a save takes effect the moment it lands and needs no restart
+// either way. A switch that is off — or a store that cannot be read — leaves /mcp
+// answering as any unmatched path does, through the same fallback the catch-all
+// routes to.
+func mcpSwitch(settings ports.McpSettingsStore, surface, fallback http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stored, err := settings.ReadMcpSettings(r.Context())
+		if err == nil && stored.Enabled {
+			surface.ServeHTTP(w, r)
+
+			return
+		}
+
+		fallback.ServeHTTP(w, r)
+	})
+}
+
 // serveApplications registers the two applications the binary carries and the
 // paths they are served from. The scanner path is also the listener path, told
 // apart by the upgrade header. The admin app keeps its own subtree, and /admin

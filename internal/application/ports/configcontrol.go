@@ -43,3 +43,13 @@ type AdministratorSessions interface {
 	// shows, not the four a listener is shown.
 	NotifyConfigurationChanged(ctx context.Context, configuration domain.Configuration)
 }
+
+// McpSessions are the open Model Context Protocol sessions the /mcp surface holds
+// for connected assistants. Saving the MCP settings closes them: a switch turned
+// off takes its sessions down with it, and a key that changes leaves no session
+// the old key opened standing.
+type McpSessions interface {
+	// CloseSessions ends every held session, the way the stopping server ends its
+	// other connections.
+	CloseSessions(ctx context.Context) error
+}

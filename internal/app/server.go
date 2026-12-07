@@ -518,55 +518,6 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Logs:                      s.logs,
 	}
 
-	adminAPI := adminbackend.NewAdmin(adminbackend.AdminDeps{
-		AddUser:              application.NewAddAccessUserHandler(accessUserPorts),
-		Config:               application.NewGetConfigHandler(s.repos),
-		ConfigSocket:         adminSessions,
-		Configuration:        application.NewUpdateConfigurationHandler(configurationPorts),
-		ConfigurationSection: application.NewUpdateConfigurationSectionHandler(configurationPorts),
-		SystemSubSection:     application.NewUpdateSystemSubSectionHandler(configurationPorts),
-		BaseDir:              s.config.BaseDir,
-		Docker:               os.Getenv("DOCKER") != "",
-		Logout:               application.NewAdminLogoutHandler(tokensAdapter, s.logs, s.clock),
-		Logs:                 s.logs,
-		Clock:                s.clock,
-		SearchLogs:           application.NewSearchLogsHandler(s.logs, s.clock),
-		Login:                application.NewAdminLoginHandler(options, s.logs, tokensAdapter, credentials, credentials, credentials, s.clock),
-		Password:             application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
-		RemoveUser:           application.NewRemoveAccessUserHandler(accessUserPorts),
-		Session:              application.NewCheckAdminSessionHandler(tokensAdapter),
-
-		// Status answers what this server is doing right now: the whole of
-		// what the administrator's landing page is built from.
-		Status: application.NewGetRuntimeStatusHandler(s.runtime, calls, logs, s.clock),
-
-		Version: s.config.Version,
-		Trusted: s.trusted,
-	})
-
-	uploads := upload.New(upload.Deps{
-		Ingest: application.NewUploadCallHandler(apikeys, ingest),
-		Check:  application.NewCheckUploadConnectionQueryHandler(apikeys, systems),
-		Logs:   s.logs,
-		Parser: reader,
-		Clock:  s.clock,
-	})
-
-	listener := scannerbackend.NewHandler(scannerbackend.Deps{
-		Access:   application.NewAuthenticateAccessHandler(accesses, systems, groups, tags, options, s.logs, hub, s.clock),
-		Call:     application.NewGetCallQueryHandler(calls),
-		Clock:    s.clock,
-		Config:   application.NewGetConfigHandler(s.repos),
-		Gate:     application.NewAccessGate(accesses, hub),
-		Hub:      hub,
-		Livefeed: application.NewSetLivefeedHandler(hub),
-		Logs:     s.logs,
-		Search:   application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
-		Settings: s.settings,
-		Version:  s.config.Version,
-		Trusted:  s.trusted,
-	})
-
 	// The access-code resolver is built once for the whole listener. Its guess budget
 	// belongs to the address that spends it, not to the entry point the address arrives at:
 	// one address guessing at several surfaces spends one budget.
@@ -600,6 +551,62 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
 	})
 
+	adminAPI := adminbackend.NewAdmin(adminbackend.AdminDeps{
+		AddUser:              application.NewAddAccessUserHandler(accessUserPorts),
+		Config:               application.NewGetConfigHandler(s.repos),
+		ConfigSocket:         adminSessions,
+		Configuration:        application.NewUpdateConfigurationHandler(configurationPorts),
+		ConfigurationSection: application.NewUpdateConfigurationSectionHandler(configurationPorts),
+		SystemSubSection:     application.NewUpdateSystemSubSectionHandler(configurationPorts),
+		BaseDir:              s.config.BaseDir,
+		Docker:               os.Getenv("DOCKER") != "",
+		Logout:               application.NewAdminLogoutHandler(tokensAdapter, s.logs, s.clock),
+		Logs:                 s.logs,
+		Clock:                s.clock,
+
+		// The MCP Server section reads the settings the surface itself gates on and
+		// saves them: the same store and the surface's own held sessions, so a save
+		// takes effect on the surface the moment it lands.
+		McpSettings:       application.NewGetMcpSettingsHandler(mcpSettings),
+		UpdateMcpSettings: application.NewUpdateMcpSettingsHandler(mcpSettings, s.mcpSurface),
+
+		SearchLogs: application.NewSearchLogsHandler(s.logs, s.clock),
+		Login:      application.NewAdminLoginHandler(options, s.logs, tokensAdapter, credentials, credentials, credentials, s.clock),
+		Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
+		RemoveUser: application.NewRemoveAccessUserHandler(accessUserPorts),
+		Session:    application.NewCheckAdminSessionHandler(tokensAdapter),
+
+		// Status answers what this server is doing right now: the whole of
+		// what the administrator's landing page is built from.
+		Status: application.NewGetRuntimeStatusHandler(s.runtime, calls, logs, s.clock),
+
+		Version: s.config.Version,
+		Trusted: s.trusted,
+	})
+
+	uploads := upload.New(upload.Deps{
+		Ingest: application.NewUploadCallHandler(apikeys, ingest),
+		Check:  application.NewCheckUploadConnectionQueryHandler(apikeys, systems),
+		Logs:   s.logs,
+		Parser: reader,
+		Clock:  s.clock,
+	})
+
+	listener := scannerbackend.NewHandler(scannerbackend.Deps{
+		Access:   application.NewAuthenticateAccessHandler(accesses, systems, groups, tags, options, s.logs, hub, s.clock),
+		Call:     application.NewGetCallQueryHandler(calls),
+		Clock:    s.clock,
+		Config:   application.NewGetConfigHandler(s.repos),
+		Gate:     application.NewAccessGate(accesses, hub),
+		Hub:      hub,
+		Livefeed: application.NewSetLivefeedHandler(hub),
+		Logs:     s.logs,
+		Search:   application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
+		Settings: s.settings,
+		Version:  s.config.Version,
+		Trusted:  s.trusted,
+	})
+
 	mux := http.NewServeMux()
 
 	adminAPI.Register(mux)
@@ -620,16 +627,15 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 
 	callsAPI.Register(mux)
 
-	// The MCP surface is served only when the operator named it. A deployment that never
-	// asked for it never learns the path exists: an assistant there gets the answer every
-	// unmatched path gets.
-	var assistant http.Handler
+	// The assistant endpoint answers as any unmatched path does while the MCP Server
+	// section's switch is off: the gate reads the stored settings on every request,
+	// and the fallback is the very handler the catch-all routes unmatched paths to,
+	// so the answer is identical by construction rather than by copying.
+	scannerApp := scannerfrontend.Embedded()
 
-	if s.mcpSurface != nil {
-		assistant = s.mcpSurface.Handler()
-	}
+	assistant := mcpSwitch(mcpSettings, s.mcpSurface.Handler(), catchAll(listener, scannerApp))
 
-	serveApplications(mux, listener, scannerfrontend.Embedded(), adminfrontend.Embedded())
+	serveApplications(mux, listener, scannerApp, adminfrontend.Embedded())
 
 	// Every request the server answers carries a deadline, so an administrator's request
 	// fails cleanly instead of hanging on a silent database. The assistant endpoint carries

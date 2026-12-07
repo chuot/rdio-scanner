@@ -89,3 +89,24 @@ func (dirwatchers *Dirwatchers) Watching() domain.Dirwatches {
 func (dirwatchers *Dirwatchers) WatchingNothing() bool {
 	return len(dirwatchers.Watching()) == 0
 }
+
+// McpSessions records the closes a settings save performed on the open assistant
+// sessions. What a test needs is the count: a save that landed and left the
+// sessions standing is a save that did not fully take effect.
+type McpSessions struct {
+	// Closed counts how many times CloseSessions was asked.
+	Closed int
+
+	// Err, when set, is returned by CloseSessions and nothing else, so a test
+	// can fail the close while the settings still save.
+	Err error
+}
+
+var _ ports.McpSessions = (*McpSessions)(nil)
+
+// CloseSessions records that every held session was ended.
+func (sessions *McpSessions) CloseSessions(ctx context.Context) error {
+	sessions.Closed++
+
+	return sessions.Err
+}

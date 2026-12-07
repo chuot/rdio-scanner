@@ -37,6 +37,15 @@ type AdminPasswordReply struct {
 	PasswordNeedChange bool `json:"passwordNeedChange"`
 }
 
+// AdminMcpReply is what the MCP Server section's endpoint answers with: the
+// switch and the admin API key as the store now holds them. A save answers with
+// the same payload after the store has taken the submission, so the section
+// shows the server rather than what the page believed it sent.
+type AdminMcpReply struct {
+	Enabled  bool   `json:"enabled"`
+	AdminKey string `json:"adminKey"`
+}
+
 // AlertsPayload is the nine alert sequences the server carries. They
 // are not configuration and no option changes them: every alert client
 // reads the same nine from the administrator's endpoint.

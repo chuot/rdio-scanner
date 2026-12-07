@@ -187,3 +187,118 @@ func TestEnsureMcpAdminKeyCarriesNoCredential(t *testing.T) {
 		t.Errorf("writes = %d, want the key handed to the store and nowhere else", fixture.settings.Writes)
 	}
 }
+
+// The settings the administrator's section reads and saves: the query reports what
+// the store holds, and the command stores what was submitted and closes the
+// surface's sessions, so the switch takes effect the moment the save lands.
+
+// A server with stored settings reports them as they stand, switch and key alike.
+func TestGetMcpSettingsReportsWhatTheStoreHolds(t *testing.T) {
+	settings := &fakes.McpSettings{Stored: domain.McpSettings{Enabled: false, AdminKey: "the stored key"}}
+	handler := NewGetMcpSettingsHandler(settings)
+
+	reported, err := handler.Handle(context.Background(), GetMcpSettingsQuery{})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if reported.Enabled {
+		t.Error("the query reports the switch on while the store holds it off")
+	}
+
+	if reported.AdminKey != "the stored key" {
+		t.Errorf("AdminKey = %q, want the stored key", reported.AdminKey)
+	}
+}
+
+// A store that cannot be read fails the query: a page answered with empty settings
+// would render a server with no key and the switch off.
+func TestGetMcpSettingsReportsAStoreFailure(t *testing.T) {
+	handler := NewGetMcpSettingsHandler(&fakes.McpSettings{Err: errors.New("the options table is unreadable")})
+
+	if _, err := handler.Handle(context.Background(), GetMcpSettingsQuery{}); err == nil {
+		t.Fatal("Handle reported no failure, want the read's failure returned")
+	}
+}
+
+// A save stores what was submitted and closes the surface's sessions: a switch
+// turned off leaves no session standing, and a key that changes leaves no
+// session the old key opened alive.
+func TestUpdateMcpSettingsStoresWhatWasSubmittedAndClosesTheSessions(t *testing.T) {
+	settings := &fakes.McpSettings{Stored: domain.McpSettings{Enabled: true, AdminKey: "the old key"}}
+	sessions := &fakes.McpSessions{}
+	handler := NewUpdateMcpSettingsHandler(settings, sessions)
+
+	err := handler.Handle(context.Background(), UpdateMcpSettingsCommand{
+		AdminKey: "the new key",
+		Enabled:  false,
+	})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if settings.Stored.Enabled {
+		t.Error("the store holds the switch on after a save that turned it off")
+	}
+
+	if settings.Stored.AdminKey != "the new key" {
+		t.Errorf("the store holds the key %q, want the submitted one", settings.Stored.AdminKey)
+	}
+
+	if sessions.Closed != 1 {
+		t.Errorf("the save closed %d session sets, want 1", sessions.Closed)
+	}
+}
+
+// A save with no key is refused and writes nothing: the store holds a key an
+// administrator can present, and an empty one admits an empty header.
+func TestUpdateMcpSettingsRejectsASaveWithNoKey(t *testing.T) {
+	settings := &fakes.McpSettings{Stored: domain.McpSettings{Enabled: true, AdminKey: "the key"}}
+	sessions := &fakes.McpSessions{}
+	handler := NewUpdateMcpSettingsHandler(settings, sessions)
+
+	if err := handler.Handle(context.Background(), UpdateMcpSettingsCommand{Enabled: true}); err == nil {
+		t.Fatal("Handle reported no failure, want the keyless save refused")
+	}
+
+	if settings.Writes != 0 {
+		t.Errorf("writes = %d, want none: a refused save writes nothing", settings.Writes)
+	}
+
+	if sessions.Closed != 0 {
+		t.Errorf("the refused save closed %d session sets, want none", sessions.Closed)
+	}
+}
+
+// A store that cannot be written fails the save, and the sessions are left
+// standing: the switch never landed, so there is nothing to apply it to.
+func TestUpdateMcpSettingsReportsAStoreFailure(t *testing.T) {
+	sessions := &fakes.McpSessions{}
+	handler := NewUpdateMcpSettingsHandler(&fakes.McpSettings{SaveErr: errors.New("the options table is unwritable")}, sessions)
+
+	err := handler.Handle(context.Background(), UpdateMcpSettingsCommand{
+		AdminKey: "the key",
+		Enabled:  true,
+	})
+	if err == nil {
+		t.Fatal("Handle reported no failure, want the store's failure returned")
+	}
+
+	if sessions.Closed != 0 {
+		t.Errorf("a save that never landed closed %d session sets, want none", sessions.Closed)
+	}
+}
+
+// A close that fails fails the save: the administrator is told the save did not
+// fully take effect rather than shown a success that left sessions standing.
+func TestUpdateMcpSettingsReportsACloseFailure(t *testing.T) {
+	settings := &fakes.McpSettings{Stored: domain.McpSettings{Enabled: true, AdminKey: "the key"}}
+	handler := NewUpdateMcpSettingsHandler(settings, &fakes.McpSessions{Err: errors.New("the sessions could not be closed")})
+
+	if err := handler.Handle(context.Background(), UpdateMcpSettingsCommand{
+		AdminKey: "the key",
+		Enabled:  false,
+	}); err == nil {
+		t.Fatal("Handle reported no failure, want the close's failure returned")
+	}
+}
