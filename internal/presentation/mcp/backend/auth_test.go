@@ -66,12 +66,59 @@ func TestAListenerAcceptsAValidAccessCode(t *testing.T) {
 	}
 }
 
-func TestAListenerAcceptsAnAdministratorSession(t *testing.T) {
+func TestAListenerAcceptsTheAdministratorKey(t *testing.T) {
+	bundle := newServer(t, true)
+
+	code, body := ask(t, bundle, testAddress, map[string]string{"Authorization": adminKey})
+	if code == http.StatusUnauthorized {
+		t.Fatalf("the stored admin API key was refused: %q", body)
+	}
+}
+
+// The session JWT keeps working everywhere else it works; on this surface a
+// credential the server does not accept is refused with the empty 401.
+func TestAListenerRefusesAnAdministratorSession(t *testing.T) {
 	bundle := newServer(t, true)
 
 	code, body := ask(t, bundle, testAddress, map[string]string{"Authorization": adminToken})
-	if code == http.StatusUnauthorized {
-		t.Fatalf("an administrator session was refused: %q", body)
+	if code != http.StatusUnauthorized {
+		t.Fatalf("an administrator session answered %d, want 401: %q", code, body)
+	}
+	if body != "" {
+		t.Fatalf("the refusal carried %q, want an empty body", body)
+	}
+}
+
+// The key travels raw in Authorization, with no scheme in front of it: a
+// Bearer-prefixed key is a credential the server does not accept.
+func TestAListenerRefusesTheKeyWithAPrefix(t *testing.T) {
+	bundle := newServer(t, true)
+
+	code, body := ask(t, bundle, testAddress, map[string]string{"Authorization": "Bearer " + adminKey})
+	if code != http.StatusUnauthorized {
+		t.Fatalf("a Bearer-prefixed key answered %d, want 401: %q", code, body)
+	}
+	if body != "" {
+		t.Fatalf("the refusal carried %q, want an empty body", body)
+	}
+}
+
+// A presented session opens nothing on an unrestricted server either: it is
+// not the key, so the caller is the anonymous one the server's configuration
+// means, and never the administrator tier.
+func TestAnAdministratorSessionIsNotTheAdministratorTierOnAnUnrestrictedServer(t *testing.T) {
+	bundle := newServer(t, false)
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.RemoteAddr = testAddress
+	req.Header.Set("Authorization", adminToken)
+
+	who, ok := CallerOf(bundle.caller(req))
+	if !ok {
+		t.Fatal("the unrestricted server carried no caller to its capabilities")
+	}
+	if who.Tier == TierFull {
+		t.Fatal("an administrator session reached an unrestricted server as the write tier")
 	}
 }
 
@@ -102,7 +149,7 @@ func TestAListenerRefusesACredentialThatIsNotAnAccessCode(t *testing.T) {
 	}
 }
 
-func TestAListenerRefusesAnAdministratorCredentialThatIsNotASession(t *testing.T) {
+func TestAListenerRefusesAnAdministratorCredentialThatIsNotTheKey(t *testing.T) {
 	bundle := newServer(t, true)
 
 	code, _ := ask(t, bundle, testAddress, map[string]string{"Authorization": "Bearer not-a-session"})
@@ -249,7 +296,7 @@ func TestTheGateCarriesTheCallersTierToTheCapabilities(t *testing.T) {
 		tier  Tier
 		ident string
 	}{
-		{"administrator session", map[string]string{"Authorization": adminToken}, TierFull, ""},
+		{"administrator key", map[string]string{"Authorization": adminKey}, TierFull, ""},
 		{"access code", map[string]string{"X-Access-Code": listenerCode}, TierReadOnly, listenerIdent},
 	}
 
@@ -309,6 +356,7 @@ func TestTheGateNeverFilesACredentialInTheLog(t *testing.T) {
 	bundle := newServer(t, true)
 
 	ask(t, bundle, testAddress, map[string]string{"X-Access-Code": listenerCode})
+	ask(t, bundle, testAddress, map[string]string{"Authorization": adminKey})
 	ask(t, bundle, testAddress, map[string]string{"Authorization": adminToken})
 	ask(t, bundle, testAddress, map[string]string{"X-Access-Code": "not-a-listed-code"})
 
@@ -316,7 +364,7 @@ func TestTheGateNeverFilesACredentialInTheLog(t *testing.T) {
 	if strings.Contains(logs, listenerCode) || strings.Contains(logs, "not-a-listed-code") {
 		t.Fatalf("the log carries an access code: %q", logs)
 	}
-	if strings.Contains(logs, adminToken) {
+	if strings.Contains(logs, adminToken) || strings.Contains(logs, adminKey) {
 		t.Fatalf("the log carries an administrator credential: %q", logs)
 	}
 }

@@ -36,13 +36,18 @@ import (
 const accessCodeHeader = "X-Access-Code"
 
 // CallsDeps is what the call history surface is built from: the two queries it answers with, the
-// two credential checks it gates requests with, and the server's own clock and log.
+// three credential checks it gates requests with, and the server's own clock and log.
 type CallsDeps struct {
 	// Call reads one recorded call in full.
 	Call *application.GetCallQueryHandler
 
 	// Search reads one page of the call history.
 	Search *application.SearchCallsQueryHandler
+
+	// AdminKey is the shared key rule both surfaces consult: the stored admin API key, presented
+	// raw in Authorization, admitted only while the MCP switch is on. The key's caller is
+	// unscoped, as the administrator session's is.
+	AdminKey *application.CheckMcpAdminKeyHandler
 
 	// Session is the administrator's session check: the same credential the administrator's own page
 	// presents. An administrator session is not scoped by the listener access list.
@@ -66,25 +71,27 @@ type CallsDeps struct {
 
 // Calls is the call history surface.
 type Calls struct {
-	call    *application.GetCallQueryHandler
-	search  *application.SearchCallsQueryHandler
-	session *application.CheckAdminSessionHandler
-	resolve *application.ResolveAccessQueryHandler
-	logs    ports.LogRepository
-	clock   ports.Clock
-	trusted *httpaddr.Trusted
+	call     *application.GetCallQueryHandler
+	search   *application.SearchCallsQueryHandler
+	adminKey *application.CheckMcpAdminKeyHandler
+	session  *application.CheckAdminSessionHandler
+	resolve  *application.ResolveAccessQueryHandler
+	logs     ports.LogRepository
+	clock    ports.Clock
+	trusted  *httpaddr.Trusted
 }
 
 // NewCalls builds the surface from the use cases it answers with.
 func NewCalls(deps CallsDeps) *Calls {
 	return &Calls{
-		call:    deps.Call,
-		search:  deps.Search,
-		session: deps.Session,
-		resolve: deps.Resolve,
-		logs:    deps.Logs,
-		clock:   deps.Clock,
-		trusted: deps.Trusted,
+		call:     deps.Call,
+		search:   deps.Search,
+		adminKey: deps.AdminKey,
+		session:  deps.Session,
+		resolve:  deps.Resolve,
+		logs:     deps.Logs,
+		clock:    deps.Clock,
+		trusted:  deps.Trusted,
 	}
 }
 
@@ -197,10 +204,18 @@ func (calls *Calls) Audio(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, call.AudioFilename, call.Timestamp, bytes.NewReader(call.Audio))
 }
 
-// who decides who is asking: the administrator credential is checked first, then a listener
-// access code, then an anonymous caller on a restricted server.
+// who decides who is asking: the administrator session is checked first, then the admin API key,
+// then a listener access code, then an anonymous caller on a restricted server.
 func (calls *Calls) who(r *http.Request) (caller, bool) {
 	if calls.session.Handle(r.Context(), application.CheckAdminSessionQuery{Token: credential(r)}) {
+		return caller{}, true
+	}
+
+	// The admin API key is the shared rule the /mcp gate consults, so a credential the server
+	// admits on one surface is admitted on this one, and a regenerated key reaches both at the
+	// moment its save lands. A key the funnel refuses falls to the access code like any other
+	// credential the server does not accept.
+	if admin, err := calls.adminKey.Handle(r.Context(), application.CheckMcpAdminKeyQuery{Presented: credential(r)}); err == nil && admin.Admitted {
 		return caller{}, true
 	}
 
@@ -279,8 +294,10 @@ func (calls *Calls) reportUnreadableRequest(r *http.Request, reason error) {
 	})
 }
 
-// credential is the administrator session credential the request carries, read the way the
-// administrator's surface reads it: the raw token, with no scheme prefix.
+// credential is the administrator credential the request carries, read the way the
+// administrator's surface reads it: the raw header value, with no scheme prefix. The
+// session check and the admin API key check both read it, and each recognises only
+// its own credential.
 func credential(r *http.Request) string {
 	return r.Header.Get("Authorization")
 }

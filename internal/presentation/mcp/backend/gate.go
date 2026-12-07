@@ -39,8 +39,8 @@ const (
 	// server that asks nobody for a code.
 	TierReadOnly Tier = iota
 
-	// TierFull is the administrator's tier: read, and write. Only the
-	// credential the administrator's own page presents reaches it.
+	// TierFull is the administrator's tier: read, and write. Only the admin API
+	// key the deployment drew and stored reaches it.
 	TierFull
 )
 
@@ -71,8 +71,9 @@ func CallerOf(ctx context.Context) (Caller, bool) {
 }
 
 // Gate is the rule that decides who may reach the capabilities, and the
-// tier they reach them as: the same rule the call history endpoints
-// apply, in the same order, answered by the same empty 401.
+// tier they reach them as: the admin API key opens the administrator tier,
+// a listener access code the read-only one, and a refused caller is answered
+// by the empty 401.
 func (s *Server) Gate() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +95,10 @@ func (s *Server) Gate() func(http.Handler) http.Handler {
 
 // who decides who is asking, and refuses a caller whose credential the server does not accept.
 func (s *Server) who(r *http.Request) (Caller, bool) {
-	if s.session.Handle(r.Context(), application.CheckAdminSessionQuery{Token: r.Header.Get("Authorization")}) {
+	admin, err := s.adminKey.Handle(r.Context(), application.CheckMcpAdminKeyQuery{
+		Presented: r.Header.Get("Authorization"),
+	})
+	if err == nil && admin.Admitted {
 		return Caller{Tier: TierFull}, true
 	}
 

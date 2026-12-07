@@ -13,6 +13,7 @@ import './rdio-admin-downstreams.js';
 import './rdio-admin-groups.js';
 import './rdio-admin-options.js';
 import './rdio-admin-logs.js';
+import './rdio-admin-mcp.js';
 import './rdio-admin-sites.js';
 import './rdio-admin-systems.js';
 import './rdio-admin-talkgroups.js';
@@ -38,6 +39,7 @@ const SECTIONS = [
   { name: 'logs', label: 'Logs', icon: 'article' },
   { name: 'tools', label: 'Tools', icon: 'build' },
   { name: 'openapi', label: 'OpenAPI', icon: 'api' },
+  { name: 'mcp', label: 'MCP Server', icon: 'smart_toy' },
 ];
 
 // the navigation list above is the one place the section labels are written

@@ -62,9 +62,11 @@ type Deps struct {
 	// own logger; the composition root hands this surface the server's.
 	Logger *slog.Logger
 
-	// Session is the administrator's session check: the gate the administrator's own REST
-	// surface uses, so this surface recognises the same credential the page does.
-	Session *application.CheckAdminSessionHandler
+	// McpSettings is the store the admin API key is read from: the key the
+	// deployment drew and stored, which the gate compares against the
+	// credential a caller presents to reach the administrator tier. Read per
+	// request, so a regenerated key is admitted the moment it is stored.
+	McpSettings ports.McpSettingsStore
 
 	// Resolve is what a listener access code entitles its holder to. It is the same use case
 	// the call history endpoints gate with, carrying the per-address guess budget, so this
@@ -120,9 +122,13 @@ type Server struct {
 	full     *mcp.Server
 	handler  http.Handler
 
-	session *application.CheckAdminSessionHandler
 	resolve *application.ResolveAccessQueryHandler
 	trusted *httpaddr.Trusted
+
+	// adminKey is the shared admin-key rule: the same handler the call history
+	// endpoints consult, reading the settings per request, so a regenerated key
+	// is admitted the moment it is stored.
+	adminKey *application.CheckMcpAdminKeyHandler
 
 	// log is where the surface's own lines go: the caller it would not let in, the caller a
 	// capability refused, the capability that changed the deployment.
@@ -152,9 +158,9 @@ func New(deps Deps) *Server {
 	srv := &Server{
 		readonly:   mcp.NewServer(implementation, &mcp.ServerOptions{Logger: logger}),
 		full:       mcp.NewServer(implementation, &mcp.ServerOptions{Logger: logger}),
-		session:    deps.Session,
 		resolve:    deps.Resolve,
 		trusted:    deps.Trusted,
+		adminKey:   application.NewCheckMcpAdminKeyHandler(deps.McpSettings),
 		log:        logger,
 		writeTools: map[string]bool{},
 	}
@@ -196,8 +202,7 @@ func New(deps Deps) *Server {
 }
 
 // Register hangs the surface on the mux the composition root is building its
-// routes on. The root calls this only when the configuration names the
-// surface.
+// routes on.
 func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle(EndpointPath, s.handler)
 }

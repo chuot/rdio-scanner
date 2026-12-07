@@ -78,11 +78,6 @@ type Config struct {
 	// honors, a comma-separated list of CIDR prefixes and bare addresses.
 	TrustedProxies string
 
-	// McpServer is whether this server serves the Model Context Protocol
-	// endpoint an AI assistant administers the deployment through. Off is the
-	// default at every entry point.
-	McpServer bool
-
 	// Version is the release the server reports to clients, and is what the build tool resolved from
 	// VERSION.txt and git.
 	Version string

@@ -929,6 +929,7 @@ var sectionGuideChapters = map[string]string{
 	"Logs":        "ch-14-logs",
 	"Tools":       "ch-15-tools",
 	"OpenAPI":     "ch-16-rest-api",
+	"MCP Server":  "ch-17-mcp-server",
 }
 
 // the log chapter tabulates every subsystem the server files entries under, and the reference
@@ -1319,8 +1320,9 @@ var httpMethods = map[string]bool{
 
 // The word the guide uses for each credential the contract names.
 var credentialWords = map[string]string{
-	"adminJwt":   "session",
-	"accessCode": "access code",
+	"adminJwt":    "session",
+	"accessCode":  "access code",
+	"adminMcpKey": "administrator API key",
 }
 
 // publishedEndpoints reads the contract's endpoints with the credential each takes and
@@ -1425,7 +1427,7 @@ func TestTheEndpointsTheGuideTabulatesAreTheEndpointsTheContractPublishes(t *tes
 				t.Fatalf("the contract names the %s credential, which the guide's vocabulary does not know", scheme)
 			}
 
-			if !strings.Contains(strings.ToLower(cell), word) {
+			if !strings.Contains(strings.ToLower(cell), strings.ToLower(word)) {
 				t.Errorf("the guide's endpoint table says %s takes %q, the contract publishes it with the %s credential", key, cell, scheme)
 			}
 		}
@@ -1442,6 +1444,50 @@ func TestTheEndpointsTheGuideTabulatesAreTheEndpointsTheContractPublishes(t *tes
 	for scheme, header := range headers {
 		if !strings.Contains(credential, header) {
 			t.Errorf("the guide does not say the %s credential is presented in the %s header", scheme, header)
+		}
+	}
+}
+
+// The key's reach does not stop at the protocol endpoint: the guide's MCP chapter says the
+// same key opens the call history endpoints with the whole history in view, and that the
+// section's switch takes that reach down with the surface. A reader holding the key reads
+// both claims where the chapter about the key lives.
+func TestTheMcpChapterStatesTheKeysReachAndWhatTheSwitchTakesDown(t *testing.T) {
+	body := guidePath(t)
+
+	plain := strings.ToLower(words(chapterOf(t, body, "ch-17-mcp-server")))
+
+	for _, stated := range []string{
+		"/api/calls/search",
+		"/api/calls/{callid}",
+		"/api/calls/{callid}/audio",
+		"whole history",
+		"credential-less",
+		"without a restart",
+	} {
+		if !strings.Contains(plain, stated) {
+			t.Errorf("the guide's MCP chapter does not state %q, which is where a reader with the key looks "+
+				"for how far it reaches and what the switch takes down", stated)
+		}
+	}
+}
+
+// The section's key field shows the stored key and carries a copy control; the chapter
+// describes the field as the section ships it, not as an earlier build rendered it.
+func TestTheMcpChapterDescribesTheKeyFieldTheSectionShips(t *testing.T) {
+	body := guidePath(t)
+
+	plain := strings.ToLower(words(chapterOf(t, body, "ch-17-mcp-server")))
+
+	for _, stated := range []string{"plain text", "copy control"} {
+		if !strings.Contains(plain, stated) {
+			t.Errorf("the guide's MCP chapter does not describe the key field as %q, which is what the section ships", stated)
+		}
+	}
+
+	for _, gone := range []string{"masked", "show control"} {
+		if strings.Contains(plain, gone) {
+			t.Errorf("the guide's MCP chapter still says the key field is %q, which the field stopped being", gone)
 		}
 	}
 }

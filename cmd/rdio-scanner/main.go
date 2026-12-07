@@ -184,10 +184,7 @@ func serverConfig(config *Config, out io.Writer, echo app.LogEcho) app.Config {
 		SslKeyFile:  config.SslKeyFile,
 		SslListen:   config.SslListen,
 
-		// the two switches the operator opts in to are carried across by hand and
-		// not by the fields that share a name: a switch the command layer parses and
 		TrustedProxies: config.TrustedProxies,
-		McpServer:      config.McpServer,
 
 		Version: Version,
 		Out:     out,

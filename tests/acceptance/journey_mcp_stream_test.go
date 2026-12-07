@@ -25,8 +25,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"rdio-scanner/internal/app"
 )
 
 // the assistant session journey weighs the request bound against a long-lived session:
@@ -38,9 +36,10 @@ import (
 const requestBound = 25 * time.Second
 
 func TestAnAssistantSessionOutlivesTheRequestDeadlineTheAdministratorsRequestKeeps(t *testing.T) {
-	srv := startedServerNamingTheAssistant(t)
+	srv := startedJourneyServer(t)
 
 	token := srv.loginAnswered(t)
+	key := theAdminAPIKey(t, srv)
 
 	endpoint := httptest.NewServer(srv.server)
 
@@ -50,7 +49,7 @@ func TestAnAssistantSessionOutlivesTheRequestDeadlineTheAdministratorsRequestKee
 
 	opened := time.Now()
 
-	session := theAssistantConnected(t, endpoint.URL, token)
+	session := theAssistantConnected(t, endpoint.URL, key)
 
 	// the session works, and the administrator's page works, before anything is locked.
 	callTheAssistant(t, session, "list_systems")
@@ -124,41 +123,17 @@ func TestAnAssistantSessionOutlivesTheRequestDeadlineTheAdministratorsRequestKee
 	callTheAssistant(t, session, "list_systems")
 }
 
-// startedServerNamingTheAssistant is the journey's server with the assistant's
-// endpoint named in its configuration, the endpoint this journey measures.
-func startedServerNamingTheAssistant(t *testing.T) *journeyServer {
-	t.Helper()
-
-	base := t.TempDir()
-
-	config := journeyConfigIn(base)
-	config.McpServer = true
-
-	srv, err := app.New(config)
-	if err != nil {
-		t.Fatalf("app.New: %v", err)
-	}
-
-	t.Cleanup(func() { srv.Close() })
-
-	if err := srv.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	return &journeyServer{server: srv, base: base, db: openTestDatabase(t, base)}
-}
-
 // theAssistantConnected is an assistant holding a session against the running server,
-// signed in with the administrator's session credential, its message stream left
+// carrying the admin API key the deployment stored, its message stream left
 // open: that stream is what the bounds are measured against.
-func theAssistantConnected(t *testing.T, endpoint, token string) *mcp.ClientSession {
+func theAssistantConnected(t *testing.T, endpoint, key string) *mcp.ClientSession {
 	t.Helper()
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "acceptance-journey", Version: "1"}, nil)
 
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint:   endpoint + "/mcp",
-		HTTPClient: &http.Client{Transport: signedInWith(token)},
+		HTTPClient: &http.Client{Transport: signedInWith(key)},
 	}, nil)
 	if err != nil {
 		t.Fatalf("connecting the assistant to the running server: %v", err)
@@ -169,10 +144,10 @@ func theAssistantConnected(t *testing.T, endpoint, token string) *mcp.ClientSess
 	return session
 }
 
-// signedInWith is the transport that puts the administrator's session credential on
-// every assistant request, the way the assistant's configuration lines do.
-func signedInWith(token string) http.RoundTripper {
-	return credentialRoundTripper{token: token}
+// signedInWith is the transport that puts the admin API key on every assistant
+// request, raw in Authorization, the way the assistant's configuration lines do.
+func signedInWith(key string) http.RoundTripper {
+	return credentialRoundTripper{token: key}
 }
 
 type credentialRoundTripper struct {

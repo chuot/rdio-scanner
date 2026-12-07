@@ -149,6 +149,7 @@ func TestNoEntryTheSurfaceFilesCarriesACredential(t *testing.T) {
 	credentials := []string{
 		listenerCode,
 		adminToken,
+		adminKey,
 		fixtureApikey,
 		"second-key",
 		"a-long-new-administrator-credential",

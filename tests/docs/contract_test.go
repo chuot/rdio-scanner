@@ -22,6 +22,7 @@ import (
 	"mime/multipart"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -140,6 +141,59 @@ func TestTheContractDeclaresTheModelContextProtocolSurface(t *testing.T) {
 	if _, ok := contractPaths(t)[mcpbackend.EndpointPath]; !ok {
 		t.Errorf("the server answers the model context protocol surface at %q, which the published contract does not declare",
 			mcpbackend.EndpointPath)
+	}
+}
+
+// TestTheContractDeclaresTheModelContextProtocolAdminSurface proves the contract names
+// the MCP Server section's two endpoints and describes the shapes they answer with,
+// keyed to the payloads the section's own code writes.
+func TestTheContractDeclaresTheModelContextProtocolAdminSurface(t *testing.T) {
+	paths := contractPaths(t)
+
+	for _, path := range []string{"/api/admin/mcp", "/api/admin/mcp/capabilities"} {
+		if _, ok := paths[path]; !ok {
+			t.Errorf("the server answers the MCP Server section at %q, which the published contract does not declare", path)
+		}
+	}
+
+	// Each response schema is held to the payload the section writes in both directions:
+	// every key the payload carries is declared, and every declared key is one the
+	// payload carries.
+	for _, pair := range []struct {
+		schema string
+		model  any
+	}{
+		{"AdminMcpSettings", dto.AdminMcpReply{}},
+		{"AdminMcpCapabilities", dto.AdminMcpCapabilitiesReply{}},
+		{"AdminMcpCapabilityGroup", dto.AdminMcpCapabilityGroup{}},
+		{"AdminMcpCapability", dto.AdminMcpCapability{}},
+	} {
+		declared := contractSchema(t, pair.schema)
+		written := jsonKeysOf(t, pair.model)
+
+		for _, key := range written {
+			if _, ok := declared[key]; !ok {
+				t.Errorf("the MCP Server section writes the field %q of its %s, which the published contract does not declare",
+					key, pair.schema)
+			}
+		}
+
+		for key := range declared {
+			found := false
+
+			for _, writtenKey := range written {
+				if key == writtenKey {
+					found = true
+
+					break
+				}
+			}
+
+			if !found {
+				t.Errorf("the published contract declares the field %q of its %s, which the MCP Server section never writes",
+					key, pair.schema)
+			}
+		}
 	}
 }
 
@@ -782,4 +836,48 @@ func readContractUnitList(t *testing.T, reader, body string) domain.Call {
 
 	t.Fatalf("no unit list reader named %q", reader)
 	return domain.Call{}
+}
+
+// The key reaches past the protocol surface: the call history endpoints carry the
+// administrator API key beside the session and the access code, so the contract names every
+// credential a client may present where the key authenticates.
+func TestTheCallHistoryPathsPublishTheAdministratorKeyBesideTheSessionAndTheCode(t *testing.T) {
+	paths := contractPaths(t)
+
+	for _, endpoint := range []struct{ path, method string }{
+		{"/api/calls/search", "post"},
+		{"/api/calls/{callId}", "get"},
+		{"/api/calls/{callId}/audio", "get"},
+	} {
+		var operations map[string]json.RawMessage
+
+		if err := json.Unmarshal(paths[endpoint.path], &operations); err != nil {
+			t.Fatalf("the contract's %s does not read: %v", endpoint.path, err)
+		}
+
+		var operation struct {
+			Security []map[string][]string `json:"security"`
+		}
+
+		if err := json.Unmarshal(operations[endpoint.method], &operation); err != nil {
+			t.Fatalf("the contract's %s %s does not read: %v", strings.ToUpper(endpoint.method), endpoint.path, err)
+		}
+
+		names := []string{}
+
+		for _, requirement := range operation.Security {
+			for name := range requirement {
+				names = append(names, name)
+			}
+		}
+
+		sort.Strings(names)
+
+		for _, want := range []string{"accessCode", "adminJwt", "adminMcpKey"} {
+			if !slices.Contains(names, want) {
+				t.Errorf("the contract publishes %s %s with the credentials %v, which is missing %s",
+					strings.ToUpper(endpoint.method), endpoint.path, names, want)
+			}
+		}
+	}
 }

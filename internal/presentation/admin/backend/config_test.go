@@ -77,6 +77,12 @@ type adminFixture struct {
 	hashes   *fakes.PasswordHasher
 	clock    *fakes.Clock
 
+	// mcpSettings and mcpSessions are the MCP Server section's store and the
+	// surface's held sessions: the switch's save writes the former and closes
+	// the latter.
+	mcpSettings *fakes.McpSettings
+	mcpSessions *fakes.McpSessions
+
 	// runtime, activity, and tallies are the three reads the status view is built from: what the server
 	// is running, what it recorded, and what it complained about.
 	runtime  *fakes.Runtime
@@ -121,6 +127,9 @@ func newAdminFixture() *adminFixture {
 		hashes:   fakes.NewPasswordHasher(),
 		clock:    fakes.NewClock(captureTime),
 
+		mcpSettings: &fakes.McpSettings{Stored: domain.DefaultMcpSettings()},
+		mcpSessions: &fakes.McpSessions{},
+
 		runtime:  &fakes.Runtime{},
 		activity: &fakes.CallActivity{},
 		tallies:  &fakes.LogTallies{},
@@ -160,6 +169,8 @@ func (fixture *adminFixture) buildRoutes() http.Handler {
 		Status:               application.NewGetRuntimeStatusHandler(fixture.runtime, fixture.activity, fixture.tallies, fixture.clock),
 		BaseDir:              fixture.BaseDir,
 		Login:                application.NewAdminLoginHandler(fixture.options, fixture.logs, fixture.tokens, fixture.password, fixture.hashes, fixture.password, fixture.clock),
+		McpSettings:          application.NewGetMcpSettingsHandler(fixture.mcpSettings),
+		UpdateMcpSettings:    application.NewUpdateMcpSettingsHandler(fixture.mcpSettings, fixture.mcpSessions),
 		Password:             application.NewChangeAdminPasswordHandler(fixture.options, fixture.password, fixture.hashes, fixture.logs, fixture.clock),
 		RemoveUser:           application.NewRemoveAccessUserHandler(application.AccessUserPorts{ConfigurationRepositories: fixture.repositories(), Logs: fixture.logs, Admin: fixture.sessions, Clock: fixture.clock}),
 		Session:              application.NewCheckAdminSessionHandler(fixture.tokens),

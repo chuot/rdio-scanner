@@ -526,3 +526,46 @@ func TestTheVersionEightEntrySaysAForwardedCallNamesItsUnits(t *testing.T) {
 			"not one line per half of the pair", found, group)
 	}
 }
+
+// The key reaches past the protocol surface: the entry names where the key reaches beside
+// it, so an operator reading what the key opens does not stop at the endpoint alone.
+func TestTheVersionEightEntrySaysWhatTheKeyReaches(t *testing.T) {
+	section := versionEightSection(t)
+
+	group := versionEightGroup(t, section, "The MCP server")
+
+	entries := regexp.MustCompile(`(?m)^- .*`).FindAllString(group, -1)
+
+	found := ""
+
+	for _, entry := range entries {
+		if !strings.Contains(strings.ToLower(entry), "/api/calls") {
+			continue
+		}
+
+		if found != "" {
+			t.Errorf("the Version 8.0 entry carries the key's reach in more than one entry: %q and %q",
+				strings.TrimSpace(found), strings.TrimSpace(entry))
+		}
+
+		found = entry
+	}
+
+	if found == "" {
+		t.Fatalf("the Version 8.0 entry's %q group carries no entry naming the call history endpoints the key opens", "The MCP server")
+	}
+
+	lowered := strings.ToLower(found)
+
+	for _, want := range []string{"whole history", "switch"} {
+		if !strings.Contains(lowered, want) {
+			t.Errorf("the entry that names the key's reach does not state %q: %q", want, strings.TrimSpace(found))
+		}
+	}
+
+	for _, gone := range []string{"for that surface alone"} {
+		if strings.Contains(strings.ToLower(group), gone) {
+			t.Errorf("the group still says the key is %q, which the call history endpoints stopped being outside the key's reach", gone)
+		}
+	}
+}

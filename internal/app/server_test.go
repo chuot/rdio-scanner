@@ -54,27 +54,18 @@ import (
 	mcpbackend "rdio-scanner/internal/presentation/mcp/backend"
 )
 
-// the listener bind must fail when the port is already taken: starting a
-// second server on one port is refused, not silently accepted
-func TestTheMcpEndpointIsServedOnlyWhenTheConfigurationNamesIt(t *testing.T) {
-	off := startedTestServer(t)
+// the MCP surface is on by default: a server no configuration ever named
+// still answers the endpoint, and answers it as the endpoint, not as the
+// bundle an unmatched path falls through to
+func TestTheMcpEndpointIsServedWithoutBeingAskedFor(t *testing.T) {
+	srv := startedTestServer(t)
 
-	unmatched := off.get("/a/path/that/is/not/an/endpoint")
-	mcpOff := off.get("/mcp")
+	unmatched := srv.get("/a/path/that/is/not/an/endpoint")
+	endpoint := srv.get("/mcp")
 
-	if mcpOff.Code != unmatched.Code {
-		t.Errorf("GET /mcp with the switch off = %d, want the answer an unmatched path gets (%d): "+
-			"the server must not register the MCP route when the operator never asked for it",
-			mcpOff.Code, unmatched.Code)
-	}
-
-	on := startedTestServerWithTheMcpSurface(t)
-
-	mcpOn := on.get("/mcp")
-
-	if mcpOn.Code == unmatched.Code && bytes.Equal(mcpOn.Body.Bytes(), unmatched.Body.Bytes()) {
-		t.Errorf("GET /mcp with the switch on reached the application bundle, want the MCP endpoint to "+
-			"answer its own path: %s", mcpOn.Body.String())
+	if endpoint.Code == unmatched.Code && bytes.Equal(endpoint.Body.Bytes(), unmatched.Body.Bytes()) {
+		t.Errorf("GET /mcp reached the application bundle, want the MCP endpoint to "+
+			"answer its own path: %s", endpoint.Body.String())
 	}
 }
 
@@ -962,9 +953,12 @@ func TestTheServerSaysItStoppedOnceEvenWhenTwoGoroutinesStopIt(t *testing.T) {
 // while the server answers requests, and the test is about what the
 // writer sees when the server closes the database underneath it
 func TestStoppingTheServerClosesAnOpenAssistantSessionInsideTheShutdownBound(t *testing.T) {
-	srv := startedTestServerWithTheMcpSurface(t)
+	srv := startedTestServer(t)
 
-	token := loginTheTestAdministrator(t, srv)
+	// the assistant carries the admin API key the server drew at its first
+	// start: the key opens the administrator tier on /mcp, and the session
+	// the login hands out is refused there.
+	key := storedMcpAdminKey(t, srv.db)
 
 	endpoint := httptest.NewServer(srv.routes)
 
@@ -972,7 +966,7 @@ func TestStoppingTheServerClosesAnOpenAssistantSessionInsideTheShutdownBound(t *
 	// shuts the server down mid recording and checks the writer kept working
 	t.Cleanup(endpoint.Close)
 
-	session := connectTheTestAssistant(t, endpoint.URL, token)
+	session := connectTheTestAssistant(t, endpoint.URL, key)
 
 	if open := openTestAssistantSessions(srv); open != 1 {
 		_ = session.Close()
@@ -1027,32 +1021,6 @@ func TestStoppingTheServerClosesAnOpenAssistantSessionInsideTheShutdownBound(t *
 		t.Fatal("the assistant's session answered a capability after the server stopped: the stop left an " +
 			"open session in front of a server that has stopped")
 	}
-}
-
-// a station that starts streaming after shutdown must not open a new
-// database connection: the test checks the late recording stays unwritten
-func loginTheTestAdministrator(t *testing.T, srv *Server) string {
-	t.Helper()
-
-	rec := srv.post("/api/admin/login", `{"password":"rdio-scanner"}`)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("login was answered %d: %s", rec.Code, rec.Body.String())
-	}
-
-	var answered struct {
-		Token string `json:"token"`
-	}
-
-	if err := json.Unmarshal(rec.Body.Bytes(), &answered); err != nil {
-		t.Fatalf("the login answer is not the answer the login endpoint gives: %v", err)
-	}
-
-	if answered.Token == "" {
-		t.Fatalf("the login answer carries no session: %s", rec.Body.String())
-	}
-
-	return answered.Token
 }
 
 // the station list is cached in memory and rebuilt when the catalog
@@ -1296,6 +1264,77 @@ func TestServerKeepsTheSigningSecretItPutOnRecord(t *testing.T) {
 	if got := countRows(t, second.db, mentions); got != 1 {
 		t.Errorf("the log view mentions a new signing secret %d times after two starts, want once: the first "+
 			"start made the secret and the second found it already there", got)
+	}
+}
+
+// a fresh server draws its admin API key at the first start and puts it on
+// record, and the key it drew reaches no line of the log view
+func TestServerDrawsAnAdminKeyAtItsFirstStart(t *testing.T) {
+	srv := startedTestServer(t)
+
+	key := storedMcpAdminKey(t, srv.db)
+
+	if key == "" {
+		t.Fatal("the first start left no admin API key on record, want the key the server had to make")
+	}
+
+	if stored := storedMcpEnabled(t, srv.db); stored != "true" {
+		t.Errorf("the stored switch = %s, want the surface served by default", stored)
+	}
+
+	const query = `SELECT "message" FROM "logs"`
+
+	rows, err := srv.db.Query(query)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+
+	defer rows.Close()
+
+	for rows.Next() {
+		var message string
+
+		if err := rows.Scan(&message); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+
+		if strings.Contains(message, key) {
+			t.Errorf("the log view names the admin API key in the line %q, want the key stored and never logged",
+				message)
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+// the key is drawn once: a second start over the same database keeps the key
+// the first start put on record, and writes nothing over it
+func TestServerKeepsTheAdminKeyItPutOnRecord(t *testing.T) {
+	baseDir := t.TempDir()
+
+	first := startedTestServerIn(t, baseDir)
+
+	key := storedMcpAdminKey(t, first.db)
+	rows := countRows(t, first.db, `SELECT COUNT(*) FROM "options"`)
+
+	if key == "" {
+		t.Fatal("the first start left no admin API key on record, want the key the server had to make")
+	}
+
+	first.stop(context.Background())
+
+	second := startedTestServerIn(t, baseDir)
+
+	if again := storedMcpAdminKey(t, second.db); again != key {
+		t.Error("the admin API key on record after the second start is a different one, want the one the first " +
+			"start wrote: a new key locks out every client presenting the stored one")
+	}
+
+	if got := countRows(t, second.db, `SELECT COUNT(*) FROM "options"`); got != rows {
+		t.Errorf("the options table has %d rows after the second start, want the %d the first start left: a "+
+			"key that is already on record is left there", got, rows)
 	}
 }
 
@@ -2057,28 +2096,6 @@ func startedTestServer(t *testing.T) *Server {
 	return srv
 }
 
-// the archiver reads the station's stream from the catalog, so the test
-// drives a station present in the catalog and absent from the
-func startedTestServerWithTheMcpSurface(t *testing.T) *Server {
-	t.Helper()
-
-	cfg := testConfigIn(t.TempDir(), io.Discard)
-	cfg.McpServer = true
-
-	srv, err := New(cfg)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	t.Cleanup(func() { srv.stop(context.Background()) })
-
-	if err := srv.Start(context.Background()); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-
-	return srv
-}
-
 // an offline station must still answer, and the test proves the handler
 // is reached rather than reading the status the handler itself returns
 // the station is asked for in the path, and the fixture is offline
@@ -2159,6 +2176,49 @@ func storedSecret(t *testing.T, db *sql.DB) string {
 	}
 
 	return secret
+}
+
+// storedMcpAdminKey reads the raw admin API key value out of the options table,
+// the way the first-start step leaves it.
+func storedMcpAdminKey(t *testing.T, db *sql.DB) string {
+	t.Helper()
+
+	const query = `SELECT "value" FROM "options" WHERE "key" = 'mcpAdminKey'`
+
+	var raw sql.NullString
+
+	if err := db.QueryRow(query).Scan(&raw); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+
+	if !raw.Valid {
+		return ""
+	}
+
+	var key string
+
+	if err := json.Unmarshal([]byte(raw.String), &key); err != nil {
+		t.Fatalf("the stored admin API key is %s, want the JSON string the options store it as: %v",
+			raw.String, err)
+	}
+
+	return key
+}
+
+// storedMcpEnabled reads the raw stored switch value, which a fresh deployment
+// has none of until the first MCP settings write.
+func storedMcpEnabled(t *testing.T, db *sql.DB) string {
+	t.Helper()
+
+	const query = `SELECT "value" FROM "options" WHERE "key" = 'mcpEnabled'`
+
+	var raw string
+
+	if err := db.QueryRow(query).Scan(&raw); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+
+	return raw
 }
 
 func (s *Server) get(path string) *httptest.ResponseRecorder {

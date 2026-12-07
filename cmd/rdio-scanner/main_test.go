@@ -85,18 +85,12 @@ func TestTheBundleWarningNamesEveryUnbuiltApplication(t *testing.T) {
 }
 
 // a switch the command layer parses and the composition shape does not carry
-// across is a switch the server never hears, so these pin the two opt-in
-// switches no address or file path can stand in for.
+// across is a switch the server never hears, so this pins the opt-in switch no
+// address or file path can stand in for.
 func TestTheOperatorsSwitchesReachTheServerTheyWereTypedFor(t *testing.T) {
-	cfg, _ := newTestConfig(t, "-mcp_server", "-trusted_proxies", "10.0.0.0/8, 127.0.0.1")
+	cfg, _ := newTestConfig(t, "-trusted_proxies", "10.0.0.0/8, 127.0.0.1")
 
 	served := serverConfig(cfg, io.Discard, nil)
-
-	if !served.McpServer {
-		t.Fatalf("the server's configuration says McpServer = %v, want true: -mcp_server was typed by the "+
-			"operator and the server is built from this configuration, so the endpoint is not served on a "+
-			"deployment that asked for it", served.McpServer)
-	}
 
 	if served.TrustedProxies != cfg.TrustedProxies {
 		t.Fatalf("the server's configuration carries %q for the proxy addresses, want %q: -trusted_proxies "+
@@ -105,15 +99,11 @@ func TestTheOperatorsSwitchesReachTheServerTheyWereTypedFor(t *testing.T) {
 			served.TrustedProxies, cfg.TrustedProxies)
 	}
 
-	// the switches are opt-in, and a copy turning the default into something else
+	// the switch is opt-in: a deployment that names no proxy keeps nothing, so no
+	// address is trusted that the operator never named
 	plain, _ := newTestConfig(t)
 
 	quiet := serverConfig(plain, io.Discard, nil)
-
-	if quiet.McpServer {
-		t.Errorf("the server's configuration says McpServer = %v for a deployment that asked for nothing, "+
-			"want off: the surface is opt-in at every entry point", quiet.McpServer)
-	}
 
 	if quiet.TrustedProxies != "" {
 		t.Errorf("the server's configuration carries %q for the proxy addresses of a deployment that named "+

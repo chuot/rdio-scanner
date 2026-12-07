@@ -89,6 +89,11 @@ type Server struct {
 	// with and puts it on record, so the key outlives the process that made it.
 	signing *application.EnsureAdminSigningSecretHandler
 
+	// mcpKey is the startup step that gives the server an admin API key for the /mcp
+	// surface and puts it on record, so clients presenting it keep reaching the
+	// administrator tier across restarts.
+	mcpKey *application.EnsureMcpAdminKeyHandler
+
 	// logs is the log the whole server writes into, including the server's own notices.
 	logs ports.LogRepository
 
@@ -146,9 +151,9 @@ type Server struct {
 	// reports no uptime instead of an uptime counted backwards from the Unix epoch.
 	runtime *runtimeState
 
-	// mcpSurface is the Model Context Protocol endpoint, built only when the configuration
-	// names it. An assistant holding a session is a connection the server took over and
-	// has to end itself, the same reason the listener and admin sockets are ended here.
+	// mcpSurface is the Model Context Protocol endpoint, built on every server. An
+	// assistant holding a session is a connection the server took over and has to end
+	// itself, the same reason the listener and admin sockets are ended here.
 	mcpSurface *mcpbackend.Server
 
 	routes http.Handler
@@ -421,6 +426,14 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 	// options the server is running with.
 	s.signing = application.NewEnsureAdminSigningSecretHandler(options, options, s.logs, s.clock)
 
+	// mcpKey is the same startup rule for the admin API key the /mcp surface admits
+	// administrators with: drawn once, stored beside the signing secret, and left
+	// where it is at every start after the first. The surface reads the same store
+	// per request to decide the administrator tier with the stored key.
+	mcpSettings := persistence.NewMcpSettings(s.db, s.dialect)
+
+	s.mcpKey = application.NewEnsureMcpAdminKeyHandler(mcpSettings)
+
 	s.settings = &listenerSettings{accesses: accesses, options: options}
 
 	changes := &listenerChanges{}
@@ -505,6 +518,39 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Logs:                      s.logs,
 	}
 
+	// The access-code resolver is built once for the whole listener. Its guess budget
+	// belongs to the address that spends it, not to the entry point the address arrives at:
+	// one address guessing at several surfaces spends one budget.
+	resolveAccess := application.NewResolveAccessQueryHandler(accesses, s.logs, s.clock)
+
+	// The Model Context Protocol surface is built on every server: the endpoint an AI
+	// assistant administers the deployment through serves /mcp from start-up. It answers
+	// with the same use cases the administrator's page and the listener socket answer
+	// with, adds no use case of its own, and reaches no socket.
+	s.mcpSurface = mcpbackend.New(mcpbackend.Deps{
+		Version: s.config.Version,
+		Docker:  os.Getenv("DOCKER") != "",
+
+		// MCP lines land in the operator's log view, filed under the
+		// surface's subsystem and echoed like every other writer's lines:
+		// same repository, clock, and view.
+		Logger:      slog.New(mcpbackend.NewLogViewHandler(s.logs, s.clock)),
+		McpSettings: mcpSettings,
+		Resolve:     resolveAccess,
+		Trusted:     s.trusted,
+		Config:      application.NewGetConfigHandler(s.repos),
+		Logs:        application.NewSearchLogsHandler(s.logs, s.clock),
+		Call:        application.NewGetCallQueryHandler(calls),
+		Search:      application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
+		Clock:       s.clock,
+
+		Section:    application.NewUpdateConfigurationSectionHandler(configurationPorts),
+		SubSection: application.NewUpdateSystemSubSectionHandler(configurationPorts),
+		AddUser:    application.NewAddAccessUserHandler(accessUserPorts),
+		RemoveUser: application.NewRemoveAccessUserHandler(accessUserPorts),
+		Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
+	})
+
 	adminAPI := adminbackend.NewAdmin(adminbackend.AdminDeps{
 		AddUser:              application.NewAddAccessUserHandler(accessUserPorts),
 		Config:               application.NewGetConfigHandler(s.repos),
@@ -517,11 +563,18 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Logout:               application.NewAdminLogoutHandler(tokensAdapter, s.logs, s.clock),
 		Logs:                 s.logs,
 		Clock:                s.clock,
-		SearchLogs:           application.NewSearchLogsHandler(s.logs, s.clock),
-		Login:                application.NewAdminLoginHandler(options, s.logs, tokensAdapter, credentials, credentials, credentials, s.clock),
-		Password:             application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
-		RemoveUser:           application.NewRemoveAccessUserHandler(accessUserPorts),
-		Session:              application.NewCheckAdminSessionHandler(tokensAdapter),
+
+		// The MCP Server section reads the settings the surface itself gates on and
+		// saves them: the same store and the surface's own held sessions, so a save
+		// takes effect on the surface the moment it lands.
+		McpSettings:       application.NewGetMcpSettingsHandler(mcpSettings),
+		UpdateMcpSettings: application.NewUpdateMcpSettingsHandler(mcpSettings, s.mcpSurface),
+
+		SearchLogs: application.NewSearchLogsHandler(s.logs, s.clock),
+		Login:      application.NewAdminLoginHandler(options, s.logs, tokensAdapter, credentials, credentials, credentials, s.clock),
+		Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
+		RemoveUser: application.NewRemoveAccessUserHandler(accessUserPorts),
+		Session:    application.NewCheckAdminSessionHandler(tokensAdapter),
 
 		// Status answers what this server is doing right now: the whole of
 		// what the administrator's landing page is built from.
@@ -554,40 +607,6 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Trusted:  s.trusted,
 	})
 
-	// The access-code resolver is built once for the whole listener. Its guess budget
-	// belongs to the address that spends it, not to the entry point the address arrives at:
-	// one address guessing at several surfaces spends one budget.
-	resolveAccess := application.NewResolveAccessQueryHandler(accesses, s.logs, s.clock)
-
-	// The Model Context Protocol surface is built only when the configuration names it. It
-	// answers with the same use cases the administrator's page and the listener socket
-	// answer with, adds no use case of its own, and reaches no socket.
-	if s.config.McpServer {
-		s.mcpSurface = mcpbackend.New(mcpbackend.Deps{
-			Version: s.config.Version,
-			Docker:  os.Getenv("DOCKER") != "",
-
-			// MCP lines land in the operator's log view, filed under the
-			// surface's subsystem and echoed like every other writer's lines:
-			// same repository, clock, and view.
-			Logger:  slog.New(mcpbackend.NewLogViewHandler(s.logs, s.clock)),
-			Session: application.NewCheckAdminSessionHandler(tokensAdapter),
-			Resolve: resolveAccess,
-			Trusted: s.trusted,
-			Config:  application.NewGetConfigHandler(s.repos),
-			Logs:    application.NewSearchLogsHandler(s.logs, s.clock),
-			Call:    application.NewGetCallQueryHandler(calls),
-			Search:  application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
-			Clock:   s.clock,
-
-			Section:    application.NewUpdateConfigurationSectionHandler(configurationPorts),
-			SubSection: application.NewUpdateSystemSubSectionHandler(configurationPorts),
-			AddUser:    application.NewAddAccessUserHandler(accessUserPorts),
-			RemoveUser: application.NewRemoveAccessUserHandler(accessUserPorts),
-			Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
-		})
-	}
-
 	mux := http.NewServeMux()
 
 	adminAPI.Register(mux)
@@ -597,27 +616,27 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 	// recorded-call capability, open to any client under the server's GNU General Public
 	// License. A deployment without the MCP surface still answers call history.
 	callsAPI := callsbackend.NewCalls(callsbackend.CallsDeps{
-		Call:    application.NewGetCallQueryHandler(calls),
-		Clock:   s.clock,
-		Logs:    s.logs,
-		Resolve: resolveAccess,
-		Search:  application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
-		Session: application.NewCheckAdminSessionHandler(tokensAdapter),
-		Trusted: s.trusted,
+		AdminKey: application.NewCheckMcpAdminKeyHandler(mcpSettings),
+		Call:     application.NewGetCallQueryHandler(calls),
+		Clock:    s.clock,
+		Logs:     s.logs,
+		Resolve:  resolveAccess,
+		Search:   application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
+		Session:  application.NewCheckAdminSessionHandler(tokensAdapter),
+		Trusted:  s.trusted,
 	})
 
 	callsAPI.Register(mux)
 
-	// The MCP surface is served only when the operator named it. A deployment that never
-	// asked for it never learns the path exists: an assistant there gets the answer every
-	// unmatched path gets.
-	var assistant http.Handler
+	// The assistant endpoint answers as any unmatched path does while the MCP Server
+	// section's switch is off: the gate reads the stored settings on every request,
+	// and the fallback is the very handler the catch-all routes unmatched paths to,
+	// so the answer is identical by construction rather than by copying.
+	scannerApp := scannerfrontend.Embedded()
 
-	if s.mcpSurface != nil {
-		assistant = s.mcpSurface.Handler()
-	}
+	assistant := mcpSwitch(mcpSettings, s.mcpSurface.Handler(), catchAll(listener, scannerApp))
 
-	serveApplications(mux, listener, scannerfrontend.Embedded(), adminfrontend.Embedded())
+	serveApplications(mux, listener, scannerApp, adminfrontend.Embedded())
 
 	// Every request the server answers carries a deadline, so an administrator's request
 	// fails cleanly instead of hanging on a silent database. The assistant endpoint carries
@@ -678,6 +697,13 @@ func (s *Server) Start(ctx context.Context) error {
 	// fresh random key whenever the stored one was unusable and never wrote it down, so
 	// sessions died at every start. This step makes and records a key once.
 	if _, err := s.signing.Handle(ctx, application.EnsureAdminSigningSecretCommand{}); err != nil {
+		return err
+	}
+
+	// The admin API key follows the same rule: the first start draws one and puts it on
+	// record, and every start after the first leaves it there, because a key drawn
+	// again would lock out every client presenting the stored one.
+	if _, err := s.mcpKey.Handle(ctx, application.EnsureMcpAdminKeyCommand{}); err != nil {
 		return err
 	}
 

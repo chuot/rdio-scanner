@@ -68,6 +68,12 @@ type AdminDeps struct {
 	RemoveUser *application.RemoveAccessUserHandler
 	Session    *application.CheckAdminSessionHandler
 
+	// McpSettings reads the MCP Server section's settings, and UpdateMcpSettings
+	// stores a submission and applies it: the switch takes effect the moment the
+	// save lands, closing the surface's open sessions with it.
+	McpSettings       *application.GetMcpSettingsHandler
+	UpdateMcpSettings *application.UpdateMcpSettingsHandler
+
 	// Trusted is the proxy list the operator named: the connections whose forwarding
 	// header this surface honors when it names a request, the same list the login budget
 	// is keyed on, so the address an operator reads and the address the limiter counts are
@@ -111,6 +117,8 @@ type Admin struct {
 	password             *application.ChangeAdminPasswordHandler
 	removeUser           *application.RemoveAccessUserHandler
 	session              *application.CheckAdminSessionHandler
+	mcpSettings          *application.GetMcpSettingsHandler
+	updateMcpSettings    *application.UpdateMcpSettingsHandler
 	version              string
 
 	// logs and clock are how this surface reports what it did with a request: reading the
@@ -141,6 +149,8 @@ func NewAdmin(deps AdminDeps) *Admin {
 		password:             deps.Password,
 		removeUser:           deps.RemoveUser,
 		session:              deps.Session,
+		mcpSettings:          deps.McpSettings,
+		updateMcpSettings:    deps.UpdateMcpSettings,
 		version:              deps.Version,
 		logs:                 deps.Logs,
 		clock:                deps.Clock,
@@ -168,6 +178,8 @@ func (admin *Admin) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/login", admin.Login)
 	mux.HandleFunc("/api/admin/logs", admin.Logs)
 	mux.HandleFunc("/api/admin/logout", admin.Logout)
+	mux.HandleFunc("/api/admin/mcp", admin.Mcp)
+	mux.HandleFunc("/api/admin/mcp/capabilities", admin.McpCapabilities)
 	mux.HandleFunc("/api/admin/password", admin.Password)
 	mux.HandleFunc("/api/admin/status", admin.Status)
 	mux.HandleFunc("/api/admin/user-add", admin.UserAdd)

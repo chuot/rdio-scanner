@@ -1315,6 +1315,129 @@ rdio-admin .rdio-admin-openapi-box .summary {
   min-width: 0;
 }
 
+/* --- mcp section command list --------------------------------------------------------- */
+
+/* The boxes the MCP Server section renders from the capability catalog the
+   server serves. Each capability is a detail row: the summary line is the table
+   of contents (the name, the effect, and the reach), and it opens on the
+   description the surface registers for it. The rows are closed by default.
+   They are read, never clicked. */
+
+rdio-admin .rdio-admin-mcp-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--rdio-border);
+  border-radius: var(--rdio-radius-row);
+  margin: var(--rdio-space-4) 0 0;
+  padding: 10px var(--rdio-space-3);
+}
+
+rdio-admin .rdio-admin-mcp-box .box-title {
+  align-items: center;
+  display: flex;
+  font-weight: 500;
+  gap: var(--rdio-space-2);
+  margin: 0 0 var(--rdio-space-1);
+}
+
+rdio-admin .rdio-admin-mcp-box .box-title .material-icons {
+  font-size: 20px;
+}
+
+rdio-admin .rdio-admin-mcp-box .capability-list {
+  margin: 0 0 6px;
+}
+
+rdio-admin .rdio-admin-mcp-box details.capability {
+  border: 1px solid transparent;
+  border-radius: var(--rdio-radius-row);
+}
+
+rdio-admin .rdio-admin-mcp-box details.capability[open] {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: var(--rdio-border);
+  margin: 2px 0 6px;
+}
+
+rdio-admin .rdio-admin-mcp-box details.capability > summary {
+  align-items: baseline;
+  cursor: pointer;
+  display: flex;
+  gap: var(--rdio-space-2);
+  list-style: none;
+  padding: 3px var(--rdio-space-2);
+  user-select: none;
+}
+
+rdio-admin .rdio-admin-mcp-box details.capability > summary::-webkit-details-marker {
+  display: none;
+}
+
+rdio-admin .rdio-admin-mcp-box details.capability > summary::after {
+  color: rgba(255, 255, 255, 0.5);
+  content: "\25BE";
+}
+
+rdio-admin .rdio-admin-mcp-box details.capability[open] > summary::after {
+  content: "\25B4";
+}
+
+rdio-admin .rdio-admin-mcp-box code {
+  background: var(--rdio-primary-dark);
+  border-radius: 3px;
+  font-family: var(--rdio-mono);
+  font-size: 13px;
+  padding: 2px 6px;
+}
+
+/* The name is the widest piece of the summary line and carries no spaces to
+   break at: on a narrow viewport it breaks anywhere, so the line never pushes
+   the card past the screen. */
+
+rdio-admin .rdio-admin-mcp-box .capability-name {
+  overflow-wrap: anywhere;
+}
+
+/* The effect chip carries the colour the way the OpenAPI section's method chips
+   do: reads in the accent, writes in the primary, destructions in the warning.
+   No new colour enters the theme. */
+
+rdio-admin .rdio-admin-mcp-box .capability-effect {
+  font-family: var(--rdio-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+rdio-admin .rdio-admin-mcp-box .capability-effect.effect-read {
+  color: var(--rdio-accent);
+}
+
+rdio-admin .rdio-admin-mcp-box .capability-effect.effect-write {
+  background: var(--rdio-primary);
+  border-radius: 3px;
+  color: var(--rdio-foreground);
+  padding: 1px 5px;
+}
+
+rdio-admin .rdio-admin-mcp-box .capability-effect.effect-destructive {
+  color: var(--rdio-warn);
+}
+
+rdio-admin .rdio-admin-mcp-box .capability-reach {
+  color: rgba(255, 255, 255, 0.65);
+  flex: 1 1 160px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+rdio-admin .rdio-admin-mcp-box .capability-detail {
+  border-top: 1px solid var(--rdio-border);
+  padding: var(--rdio-space-2) var(--rdio-space-3) var(--rdio-space-3);
+}
+
+rdio-admin .rdio-admin-mcp-box .capability-description {
+  margin: 0;
+}
+
 /* --- systems-selection dialog tree ----------------------------------------------------- */
 
 rdio-systems-selection .rdio-systems-selection {
@@ -1451,6 +1574,8 @@ rdio-systems-selection .indent {
   rdio-admin .rdio-dashboard-card,
   rdio-admin .rdio-admin-openapi-box,
   rdio-admin .rdio-admin-openapi-box details.endpoint[open],
+  rdio-admin .rdio-admin-mcp-box,
+  rdio-admin .rdio-admin-mcp-box details.capability[open],
   rdio-systems-selection fieldset {
     border: 1px solid CanvasText;
   }
@@ -1551,6 +1676,7 @@ rdio-systems-selection .indent {
   rdio-admin .rdio-admin-todos-banner .todo .todo-step .arrow,
   rdio-admin details.rdio-admin-row > summary::after,
   rdio-admin .rdio-admin-openapi-box details.endpoint > summary::after,
+  rdio-admin .rdio-admin-mcp-box details.capability > summary::after,
   rdio-admin .drag-handle,
   rdio-admin .row-caption,
   rdio-admin .caption,
@@ -1568,6 +1694,12 @@ rdio-systems-selection .indent {
   rdio-admin .rdio-admin-openapi-box .field-description,
   rdio-admin .rdio-admin-openapi-box .response-description,
   rdio-admin .rdio-admin-openapi-box .summary,
+  rdio-admin .rdio-admin-mcp-box .capability-reach,
+  rdio-admin .rdio-admin-mcp-box .capability-effect,
+  rdio-admin .rdio-admin-mcp-box .capability-effect.effect-read,
+  rdio-admin .rdio-admin-mcp-box .capability-effect.effect-write,
+  rdio-admin .rdio-admin-mcp-box .capability-effect.effect-destructive,
+  rdio-admin .rdio-admin-card.mcp code,
   rdio-admin .rdio-admin-openapi-box .method,
   rdio-admin .rdio-admin-openapi-box .method.get,
   rdio-admin .rdio-admin-openapi-box .method.delete,
@@ -1607,6 +1739,7 @@ rdio-systems-selection .indent {
   rdio-admin .rdio-admin-card.logs .rdio-list a[href]:focus-visible,
   rdio-admin .rdio-admin-card.openapi .rdio-admin-openapi-box a[href]:focus-visible,
   rdio-admin .rdio-admin-card.openapi .rdio-admin-openapi-box summary:focus-visible,
+  rdio-admin .rdio-admin-card.mcp .rdio-admin-mcp-box summary:focus-visible,
   rdio-admin .rdio-admin-card.tools .row.top .rdio-button:focus-visible,
   rdio-admin .rdio-admin-card.tools input[type='file']:focus-visible,
   rdio-admin .rdio-admin-todos-banner .todo .todo-step:focus-visible {

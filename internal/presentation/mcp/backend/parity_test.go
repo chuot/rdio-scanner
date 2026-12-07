@@ -326,8 +326,9 @@ func TestTheTwoSurfacesShareOneGuessBudgetPerAddress(t *testing.T) {
 	}
 }
 
-// The administrator's credential opens both surfaces, and opens the listener's write tier.
-func TestTheTwoSurfacesAcceptOneAdministratorSession(t *testing.T) {
+// The call history keeps answering to the administrator's session; the MCP
+// surface answers to the admin API key instead, and refuses the session there.
+func TestTheTwoSurfacesAnswerToTheirOwnAdministratorCredentials(t *testing.T) {
 	fixture := newParity(t, wildcardScope())
 
 	rest := fixture.rest(t, http.MethodPost, "/api/calls/search", "", adminToken, `{}`)
@@ -336,21 +337,27 @@ func TestTheTwoSurfacesAcceptOneAdministratorSession(t *testing.T) {
 			rest.Code, rest.Body.String())
 	}
 
-	mcp := fixture.mcp(t, map[string]string{"Authorization": adminToken})
-	if mcp.Code == http.StatusUnauthorized {
-		t.Fatalf("the listener refused the session the call history accepted: %s", mcp.Body.String())
+	refused := fixture.mcp(t, map[string]string{"Authorization": adminToken})
+	if refused.Code != http.StatusUnauthorized || refused.Body.String() != "" {
+		t.Fatalf("the listener answered %d %q for the session the call history accepted, want the empty 401: "+
+			"the session credential stops at the surface it no longer opens", refused.Code, refused.Body.String())
+	}
+
+	accepted := fixture.mcp(t, map[string]string{"Authorization": adminKey})
+	if accepted.Code == http.StatusUnauthorized {
+		t.Fatalf("the listener refused the stored admin API key: %s", accepted.Body.String())
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	req.RemoteAddr = testAddress
-	req.Header.Set("Authorization", adminToken)
+	req.Header.Set("Authorization", adminKey)
 
 	who, ok := CallerOf(fixture.caller(req))
 	if !ok {
 		t.Fatal("the listener carried no caller to its capabilities")
 	}
 	if who.Tier != TierFull {
-		t.Fatalf("an administrator session reached the listener as tier %v, want the write tier", who.Tier)
+		t.Fatalf("the admin API key reached the listener as tier %v, want the write tier", who.Tier)
 	}
 }
 

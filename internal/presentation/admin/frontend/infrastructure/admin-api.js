@@ -66,6 +66,23 @@ export function createAdminApi({ fetchImpl = globalThis.fetch, storage, onUnauth
       return request('PUT', `/config/${section}`, value);
     },
 
+    // The MCP Server section's own endpoint: its settings are not a
+    // configuration section, so they never travel through /config.
+    getMcp() {
+      return request('GET', '/mcp');
+    },
+
+    saveMcp(settings) {
+      return request('PUT', '/mcp', settings);
+    },
+
+    // The command list the section renders: the capability catalog grouped by
+    // kind, served from the surface itself so the list cannot drift from what
+    // the server registers.
+    getMcpCapabilities() {
+      return request('GET', '/mcp/capabilities');
+    },
+
     // Per-level endpoints: GET/PUT /api/admin/config/systems/<id>/<level>.
     async getSubSection(systemId, level) {
       assertSubLevel(level);

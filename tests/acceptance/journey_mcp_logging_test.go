@@ -29,14 +29,15 @@ import (
 // subsystem, and that view must never carry a session credential: it is shared freely.
 
 func TestTheAssistantsWorkIsInTheLogViewTheOperatorFiltersBySubsystem(t *testing.T) {
-	srv := startedServerNamingTheAssistant(t)
+	srv := startedJourneyServer(t)
 
 	token := srv.loginAnswered(t)
+	key := theAdminAPIKey(t, srv)
 
 	endpoint := httptest.NewServer(srv.server)
 	t.Cleanup(endpoint.Close)
 
-	session := theAssistantConnected(t, endpoint.URL, token)
+	session := theAssistantConnected(t, endpoint.URL, key)
 
 	// an access list makes the server restricted: a caller that proves nothing is a caller
 	// the credential gate refuses, the event the operator wants to see.
@@ -80,15 +81,15 @@ func TestTheAssistantsWorkIsInTheLogViewTheOperatorFiltersBySubsystem(t *testing
 			messagesOfTheEntries(view.Entries))
 	}
 
-	// no entry in the whole log view carries the administrator's session credential: the
+	// no entry in the whole log view carries an administrator credential: the
 	// view is read out loud, pasted into tickets, and handed to clients.
 	everything := theLogViewTheOperatorSees(t, session, map[string]any{"limit": float64(500)})
 
 	for _, entry := range everything.Entries {
-		if strings.Contains(entry.Message, token) {
-			t.Fatalf("the log view holds %q filed under %s, and the entry carries the session credential "+
-				"the login handed out: a log view is read out loud, pasted into a ticket, and handed to "+
-				"a client", entry.Message, entry.Source)
+		if strings.Contains(entry.Message, token) || strings.Contains(entry.Message, key) {
+			t.Fatalf("the log view holds %q filed under %s, and the entry carries an administrator "+
+				"credential the journey presented: a log view is read out loud, pasted into a ticket, "+
+				"and handed to a client", entry.Message, entry.Source)
 		}
 	}
 }

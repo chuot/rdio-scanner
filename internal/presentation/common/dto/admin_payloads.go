@@ -37,6 +37,40 @@ type AdminPasswordReply struct {
 	PasswordNeedChange bool `json:"passwordNeedChange"`
 }
 
+// AdminMcpReply is what the MCP Server section's endpoint answers with: the
+// switch and the admin API key as the store now holds them. A save answers with
+// the same payload after the store has taken the submission, so the section
+// shows the server rather than what the page believed it sent.
+type AdminMcpReply struct {
+	Enabled  bool   `json:"enabled"`
+	AdminKey string `json:"adminKey"`
+}
+
+// AdminMcpCapabilitiesReply is the command list the section renders: every
+// capability the surface carries, grouped by kind, served from the surface's
+// own capability catalog so the list cannot drift from what the server
+// registers.
+type AdminMcpCapabilitiesReply struct {
+	Groups []AdminMcpCapabilityGroup `json:"groups"`
+}
+
+// AdminMcpCapabilityGroup is one kind's capabilities under the kind's name:
+// the section renders one box per group.
+type AdminMcpCapabilityGroup struct {
+	Kind         string               `json:"kind"`
+	Capabilities []AdminMcpCapability `json:"capabilities"`
+}
+
+// AdminMcpCapability is one entry of the command list: the name the protocol
+// carries it under, the description the surface registers for it, the reach
+// that decides who may use it, and the effect using it has.
+type AdminMcpCapability struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Reach       string `json:"reach"`
+	Effect      string `json:"effect"`
+}
+
 // AlertsPayload is the nine alert sequences the server carries. They
 // are not configuration and no option changes them: every alert client
 // reads the same nine from the administrator's endpoint.

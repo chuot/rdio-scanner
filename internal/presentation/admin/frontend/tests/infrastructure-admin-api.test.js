@@ -250,3 +250,46 @@ describe('infrastructure/admin-api — the live status read', () => {
         assert.equal(unauthorized, 1);
     });
 });
+
+describe('infrastructure/admin-api — MCP settings', () => {
+    it('GET /api/admin/mcp returns the stored settings', async () => {
+        const fakes = createFakes();
+        fakes.respond('/api/admin/mcp', 200, { enabled: true, adminKey: 'the-key' });
+
+        const api = createAdminApi(fakes);
+
+        const res = await api.getMcp();
+
+        assert.equal(fakes.requests[0].url, '/api/admin/mcp');
+        assert.equal(fakes.requests[0].options.method, 'GET');
+        assert.deepEqual(res, { enabled: true, adminKey: 'the-key' });
+    });
+
+    it('PUT /api/admin/mcp sends the settings and returns the stored ones', async () => {
+        const fakes = createFakes();
+        fakes.respond('/api/admin/mcp', 200, { enabled: false, adminKey: 'a-new-key' });
+
+        const api = createAdminApi(fakes);
+
+        const res = await api.saveMcp({ enabled: false, adminKey: 'a-new-key' });
+
+        assert.equal(fakes.requests[0].url, '/api/admin/mcp');
+        assert.equal(fakes.requests[0].options.method, 'PUT');
+        assert.deepEqual(JSON.parse(fakes.requests[0].options.body), { enabled: false, adminKey: 'a-new-key' });
+        assert.deepEqual(res, { enabled: false, adminKey: 'a-new-key' });
+    });
+
+    it('GET /api/admin/mcp/capabilities returns the grouped command list', async () => {
+        const fakes = createFakes();
+        const grouped = { groups: [{ kind: 'tool', capabilities: [{ name: 'list_systems', description: 'The systems.', reach: 'read-only tier and administrator', effect: 'read' }] }] };
+        fakes.respond('/api/admin/mcp/capabilities', 200, grouped);
+
+        const api = createAdminApi(fakes);
+
+        const res = await api.getMcpCapabilities();
+
+        assert.equal(fakes.requests[0].url, '/api/admin/mcp/capabilities');
+        assert.equal(fakes.requests[0].options.method, 'GET');
+        assert.deepEqual(res, grouped);
+    });
+});

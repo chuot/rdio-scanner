@@ -35,6 +35,7 @@ test('the groups carry the admin-facing names of the surface', () => {
     'Password',
     'Users',
     'Capture',
+    'MCP Server',
     'Applications',
   ]);
 });
@@ -62,6 +63,24 @@ test('the Calls group names the three call history endpoints', () => {
     'GET /api/calls/{callId}',
     'GET /api/calls/{callId}/audio',
     'POST /api/calls/search',
+  ]);
+});
+
+// the MCP surface and the section that configures it form their own group
+test('the MCP Server group names the MCP surface and its section endpoints', () => {
+  const groups = buildOpenApiGroups(contract);
+
+  const mcp = groups.find((group) => group.title === 'MCP Server');
+
+  assert.ok(mcp, 'the view names no MCP Server group: the MCP endpoints land in no group');
+
+  assert.deepEqual(mcp.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`).sort(), [
+    'DELETE /mcp',
+    'GET /api/admin/mcp',
+    'GET /api/admin/mcp/capabilities',
+    'GET /mcp',
+    'POST /mcp',
+    'PUT /api/admin/mcp',
   ]);
 });
 

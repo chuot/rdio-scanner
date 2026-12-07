@@ -1,5 +1,5 @@
 // the page structure keyboard and screen reader travel: skip link, content
-// region, section heading, sections list; the fifteen section labels are written
+// region, section heading, sections list; the sixteen section labels are written
 // here so the code under test cannot decide them
 
 import './dom-shim.js';
@@ -39,6 +39,7 @@ const SECTIONS = [
   { name: 'logs', label: 'Logs' },
   { name: 'tools', label: 'Tools' },
   { name: 'openapi', label: 'OpenAPI' },
+  { name: 'mcp', label: 'MCP Server' },
 ];
 
 const OPTIONS = {
@@ -293,12 +294,12 @@ describe('admin structure — the list of sections', () => {
   it('keeps the sections that answer the same question side by side', () => {
     const names = navOrder(shell()).map((item) => item.name);
 
-    for (const [first, second] of [['groups', 'tags'], ['dirwatch', 'downstreams'], ['apikeys', 'access'], ['tools', 'openapi']]) {
+    for (const [first, second] of [['groups', 'tags'], ['dirwatch', 'downstreams'], ['apikeys', 'access'], ['tools', 'openapi'], ['openapi', 'mcp']]) {
       assert.equal(names.indexOf(second), names.indexOf(first) + 1,
         `${second} does not sit directly after ${first}: ${names.join(', ')}`);
     }
 
-    assert.equal(names[names.length - 1], 'openapi', `the column ends with ${names[names.length - 1]}, not with the contract`);
+    assert.equal(names[names.length - 1], 'mcp', `the column ends with ${names[names.length - 1]}, not with the assistant controls`);
   });
 
   // a container drops the directory watches item from the column and

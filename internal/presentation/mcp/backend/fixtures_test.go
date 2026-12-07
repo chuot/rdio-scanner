@@ -41,6 +41,10 @@ const (
 	// holds the token, the way the administrator's own tests open one.
 	adminToken = "capture-admin-token"
 
+	// adminKey is the admin API key the surface admits the administrator tier
+	// with: the key the server drew and stored, presented raw in Authorization.
+	adminKey = "3f9c2a1e-7b44-4d0c-9c2a-8e5f1a6b3d74"
+
 	// listenerCode is a listener access code and listenerIdent the identity it is
 	// configured under: a restricted server has a non-empty access list, so the
 	// restricted fixture seeds this one access.
@@ -71,6 +75,10 @@ type serverBundle struct {
 	logs     *fakes.Logs
 	tokens   *fakes.Tokens
 	clock    *fakes.Clock
+
+	// mcpSettings is the MCP settings store the gate reads the admin API key
+	// from per request: the key the deployment's first start drew and stored.
+	mcpSettings *fakes.McpSettings
 
 	// resolve is the access-code resolver the surface gates with: its guess budget
 	// lives in the handler, so two surfaces sharing a handler share one budget.
@@ -107,6 +115,7 @@ func newServer(t *testing.T, restricted bool) *serverBundle {
 		logs:        &fakes.Logs{},
 		tokens:      fakes.NewTokens(),
 		clock:       fakes.NewClock(fixtureTime),
+		mcpSettings: &fakes.McpSettings{Stored: domain.McpSettings{Enabled: true, AdminKey: adminKey}},
 		apikeys:     &fakes.Apikeys{},
 		dirwatches:  &fakes.Dirwatches{},
 		downstreams: &fakes.Downstreams{},
@@ -250,10 +259,10 @@ func (bundle *serverBundle) Deps() Deps {
 			Systems:     bundle.systems,
 			Tags:        bundle.tags,
 		}),
-		Logs:    application.NewSearchLogsHandler(bundle.logs, bundle.clock),
-		Resolve: bundle.resolve,
-		Session: application.NewCheckAdminSessionHandler(bundle.tokens),
-		Clock:   bundle.clock,
+		Logs:        application.NewSearchLogsHandler(bundle.logs, bundle.clock),
+		Resolve:     bundle.resolve,
+		McpSettings: bundle.mcpSettings,
+		Clock:       bundle.clock,
 
 		Section:    application.NewUpdateConfigurationSectionHandler(bundle.configurationPorts()),
 		SubSection: application.NewUpdateSystemSubSectionHandler(bundle.configurationPorts()),
