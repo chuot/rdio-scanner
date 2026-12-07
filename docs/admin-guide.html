@@ -3028,9 +3028,9 @@ rm -f ${basename}.*</code></pre>
       <tr><td><code>POST /api/admin/password</code></td><td>session</td><td>Changes the administrator password. The current password is verified.</td></tr>
       <tr><td><code>POST /api/admin/user-add</code></td><td>session</td><td>Adds a listener access code, with its ident, expiration, limit, and scope.</td></tr>
       <tr><td><code>POST /api/admin/user-remove</code></td><td>session</td><td>Removes every access code sharing the user name the body names.</td></tr>
-      <tr><td><code>POST /api/calls/search</code></td><td>session or access code</td><td>Searches the recorded calls, inside the caller's scope.</td></tr>
-      <tr><td><code>GET /api/calls/{callId}</code></td><td>session or access code</td><td>One recorded call.</td></tr>
-      <tr><td><code>GET /api/calls/{callId}/audio</code></td><td>session or access code</td><td>One recording.</td></tr>
+      <tr><td><code>POST /api/calls/search</code></td><td>session, access code, or administrator API key</td><td>Searches the recorded calls.</td></tr>
+      <tr><td><code>GET /api/calls/{callId}</code></td><td>session, access code, or administrator API key</td><td>One recorded call.</td></tr>
+      <tr><td><code>GET /api/calls/{callId}/audio</code></td><td>session, access code, or administrator API key</td><td>One recording.</td></tr>
       <tr><td><code>POST /api/call-upload</code></td><td>the <code>key</code> field</td><td>Uploads a call as multipart form fields.</td></tr>
       <tr><td><code>POST /api/trunk-recorder-call-upload</code></td><td>the <code>key</code> field</td><td><strong>Deprecated.</strong> Uploads a trunk-recorder call: the JSON sidecar in <code>meta</code>, the recording in <code>audio</code>. A future release removes it; post the same call to <code>/api/call-upload</code> as form fields.</td></tr>
       <tr><td><code>POST /mcp</code></td><td>administrator API key or access code</td><td>Speaks the model context protocol: one JSON-RPC 2.0 message per request, as <a href="#ch-17-mcp-server">chapter 17</a> describes.</td></tr>
@@ -3122,12 +3122,12 @@ rm -f ${basename}.*</code></pre>
   </p>
 
   <p>
-    The key field holds the key the administrator signs with, and it is the key for this surface alone:
-    listener access codes keep working exactly as they did, and they reach the read-only tier. The field
-    shows the stored key masked; the show control reveals it and hides it again, and the regenerate
-    control draws a new key into the field. The save retires the old key the moment it lands, so an
-    assistant still holding it is refused from then on. Hand the key to the assistant doing the job, and
-    regenerate it when the job is finished or when an assistant you no longer trust has held it.
+    The key field holds the key the administrator signs with. The field shows the stored key in plain
+    text, and the copy control takes it — to the clipboard, or to a selection of the field for Ctrl+C
+    where the browser offers no clipboard — while the regenerate control draws a new key into the
+    field. The save retires the old key the moment it lands, so an assistant still holding it is
+    refused from then on. Hand the key to the assistant doing the job, and regenerate it when the job
+    is finished or when an assistant you no longer trust has held it.
   </p>
 
   <h3>Who reaches it, and how far</h3>
@@ -3154,6 +3154,17 @@ rm -f ${basename}.*</code></pre>
     The key is the one looked at first, so a leftover <code>X-Access-Code</code> header cannot demote
     someone who presented the key. Rejections are filed under the <em>Assistant surface</em> subsystem,
     and what is kept is the address the request came from: the credential itself never reaches the log.
+  </p>
+
+  <p>
+    The key's reach does not stop at this endpoint. Presented the same way — raw in the
+    <code>Authorization</code> header — the same key opens the call history endpoints
+    <code>POST /api/calls/search</code>, <code>GET /api/calls/{callId}</code>, and
+    <code>GET /api/calls/{callId}/audio</code>, with the whole history in view: the key carries no
+    scope, and an access code keeps the scope the code carries. The switch takes the reach down with
+    the surface: when the section's switch is off, the key is refused at those endpoints too, answered
+    as any credential-less caller is, and saving the switch on restores it without a restart, the
+    stored key unchanged.
   </p>
 
   <h3>What the endpoint carries</h3>

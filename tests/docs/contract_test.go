@@ -22,6 +22,7 @@ import (
 	"mime/multipart"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -835,4 +836,48 @@ func readContractUnitList(t *testing.T, reader, body string) domain.Call {
 
 	t.Fatalf("no unit list reader named %q", reader)
 	return domain.Call{}
+}
+
+// The key reaches past the protocol surface: the call history endpoints carry the
+// administrator API key beside the session and the access code, so the contract names every
+// credential a client may present where the key authenticates.
+func TestTheCallHistoryPathsPublishTheAdministratorKeyBesideTheSessionAndTheCode(t *testing.T) {
+	paths := contractPaths(t)
+
+	for _, endpoint := range []struct{ path, method string }{
+		{"/api/calls/search", "post"},
+		{"/api/calls/{callId}", "get"},
+		{"/api/calls/{callId}/audio", "get"},
+	} {
+		var operations map[string]json.RawMessage
+
+		if err := json.Unmarshal(paths[endpoint.path], &operations); err != nil {
+			t.Fatalf("the contract's %s does not read: %v", endpoint.path, err)
+		}
+
+		var operation struct {
+			Security []map[string][]string `json:"security"`
+		}
+
+		if err := json.Unmarshal(operations[endpoint.method], &operation); err != nil {
+			t.Fatalf("the contract's %s %s does not read: %v", strings.ToUpper(endpoint.method), endpoint.path, err)
+		}
+
+		names := []string{}
+
+		for _, requirement := range operation.Security {
+			for name := range requirement {
+				names = append(names, name)
+			}
+		}
+
+		sort.Strings(names)
+
+		for _, want := range []string{"accessCode", "adminJwt", "adminMcpKey"} {
+			if !slices.Contains(names, want) {
+				t.Errorf("the contract publishes %s %s with the credentials %v, which is missing %s",
+					strings.ToUpper(endpoint.method), endpoint.path, names, want)
+			}
+		}
+	}
 }

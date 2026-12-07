@@ -1448,6 +1448,50 @@ func TestTheEndpointsTheGuideTabulatesAreTheEndpointsTheContractPublishes(t *tes
 	}
 }
 
+// The key's reach does not stop at the protocol endpoint: the guide's MCP chapter says the
+// same key opens the call history endpoints with the whole history in view, and that the
+// section's switch takes that reach down with the surface. A reader holding the key reads
+// both claims where the chapter about the key lives.
+func TestTheMcpChapterStatesTheKeysReachAndWhatTheSwitchTakesDown(t *testing.T) {
+	body := guidePath(t)
+
+	plain := strings.ToLower(words(chapterOf(t, body, "ch-17-mcp-server")))
+
+	for _, stated := range []string{
+		"/api/calls/search",
+		"/api/calls/{callid}",
+		"/api/calls/{callid}/audio",
+		"whole history",
+		"credential-less",
+		"without a restart",
+	} {
+		if !strings.Contains(plain, stated) {
+			t.Errorf("the guide's MCP chapter does not state %q, which is where a reader with the key looks "+
+				"for how far it reaches and what the switch takes down", stated)
+		}
+	}
+}
+
+// The section's key field shows the stored key and carries a copy control; the chapter
+// describes the field as the section ships it, not as an earlier build rendered it.
+func TestTheMcpChapterDescribesTheKeyFieldTheSectionShips(t *testing.T) {
+	body := guidePath(t)
+
+	plain := strings.ToLower(words(chapterOf(t, body, "ch-17-mcp-server")))
+
+	for _, stated := range []string{"plain text", "copy control"} {
+		if !strings.Contains(plain, stated) {
+			t.Errorf("the guide's MCP chapter does not describe the key field as %q, which is what the section ships", stated)
+		}
+	}
+
+	for _, gone := range []string{"masked", "show control"} {
+		if strings.Contains(plain, gone) {
+			t.Errorf("the guide's MCP chapter still says the key field is %q, which the field stopped being", gone)
+		}
+	}
+}
+
 // no link, reference, or resource in the guide leaves the file, except the named
 // out-of-scope pointer carried beside it.
 func TestNothingInTheGuidePointsOutsideItself(t *testing.T) {
