@@ -1222,7 +1222,6 @@ disagree.</p>
       <tr><td><code>-db_type</code></td><td class="default"><code>sqlite</code></td><td>The database backend: <code>sqlite</code>, <code>mariadb</code>, <code>mysql</code>, or <code>postgresql</code>. Anything else is refused at start-up.</td></tr>
       <tr><td><code>-db_user</code></td><td class="default">none</td><td>The database user name.</td></tr>
       <tr><td><code>-listen</code></td><td class="default"><code>:3000</code></td><td>The address the server answers on. <code>:3000</code> listens on every address; <code>127.0.0.1:3000</code> listens on one.</td></tr>
-      <tr><td><code>-mcp_server</code></td><td class="default"><code>false</code></td><td>Serve the Model Context Protocol endpoint. See <a href="#ch-17-mcp-server">the MCP server</a>.</td></tr>
       <tr><td><code>-ssl_auto_cert</code></td><td class="default">none</td><td>A domain name to get a Let's Encrypt certificate for, automatically. Needs ports 80 and 443 reachable.</td></tr>
       <tr><td><code>-ssl_cert_file</code></td><td class="default">none</td><td>A PEM certificate to serve TLS with.</td></tr>
       <tr><td><code>-ssl_key_file</code></td><td class="default">none</td><td>The PEM key that matches that certificate.</td></tr>
@@ -1296,7 +1295,6 @@ db_sslmode = require
 listen = :3000
 ssl_auto_cert = scanner.example.org
 trusted_proxies = 127.0.0.1, 10.0.0.0/8
-mcp_server = true
 bcrypt_cost = 12</code></pre>
   <p><code>-config_save</code> rewrites the whole file from what the server
   currently holds: the <code>[DEFAULT]</code>
@@ -1504,8 +1502,9 @@ bcrypt_cost = 12</code></pre>
   <p>
     The section list runs in the order of a working deployment: Dashboard first, then Systems with the
     Sites, Talkgroups, and Units filed under it, then Groups and Tags, then Dirwatch and Downstreams,
-    then Access, then Options, then Logs, then Tools, and OpenAPI at the end, since that one is reference
-    rather than configuration. Sections answering one question are placed side by side, so the neighbour
+    then Access, then Options, then Logs, then Tools, then OpenAPI, and the MCP Server section last:
+    OpenAPI is reference rather than configuration, and the MCP Server section governs the surface an
+    assistant reaches. Sections answering one question are placed side by side, so the neighbour
     of the thing you are hunting is usually where you already stand. Widen the thinking to a narrow
     viewport and the navigation moves above the content: the sections wrap onto several rows, each item
     showing its icon and its label.
@@ -1530,6 +1529,7 @@ bcrypt_cost = 12</code></pre>
       <tr><td>Logs</td><td>The server's own log, filtered and paged.</td><td><a href="#ch-14-logs">14</a></td></tr>
       <tr><td>Tools</td><td>Export and import the configuration, import talkgroups and units from CSV, change the password.</td><td><a href="#ch-15-tools">15</a></td></tr>
       <tr><td>OpenAPI</td><td>Every endpoint the server answers, read from the contract the server publishes.</td><td><a href="#ch-16-rest-api">16</a></td></tr>
+      <tr><td>MCP Server</td><td>The assistant surface: whether it answers, the administrator API key it signs with, and every command it answers to.</td><td><a href="#ch-17-mcp-server">17</a></td></tr>
     </tbody>
   </table>
 
@@ -3108,30 +3108,45 @@ rm -f ${basename}.*</code></pre>
   <p class="lead">
     The Model Context Protocol is a way for an assistant to work with your deployment: it reads the
     configuration, searches the call history and the log, and, once it has been handed the administrator's
-    credential, edits the deployment for you. Nothing of the sort is reachable until you switch it on, and
-    once on it sits under <code>/mcp</code>.
+    API key, edits the deployment for you. The server answers it on <code>/mcp</code> out of the box, and
+    the MCP Server section of the administration interface carries the switch, the key, and the list of
+    every command the surface answers to.
   </p>
 
-  <h3>Enabling it</h3>
+  <h3>The MCP Server section</h3>
 
   <p>
-    Start the server with <code>-mcp_server</code> and the endpoint comes into existence; the ini file
-    spells the same thing as <code>mcp_server = true</code>. Without it the path is never registered, a
-    request there gets the same answer as any unknown path, and the log stays quiet about the attempt.
+    The section sits in the navigation after OpenAPI. Its switch is the endpoint's whole on and off: when
+    it is off, <code>/mcp</code> answers as any unmatched path does, and the sessions open on it close;
+    when it is on, the endpoint serves again. The switch takes effect the moment the save lands, with no
+    restart, and the setting survives a restart, because the server keeps it beside the signing secret it
+    stores. The section replaces a start-up flag the beta releases carried: an ini file that still names
+    that old setting is parsed and disregarded.
+  </p>
+
+  <p>
+    The key field holds the key the administrator signs with, and it is the key for this surface alone:
+    listener access codes keep working exactly as they did, and they reach the read-only tier. The field
+    shows the stored key masked; the show control reveals it and hides it again, and the regenerate
+    control draws a new key into the field. The save retires the old key the moment it lands, so an
+    assistant still holding it is refused from then on. Hand the key to the assistant doing the job, and
+    regenerate it when the job is finished or when an assistant you no longer trust has held it.
   </p>
 
   <h3>Who reaches it, and how far</h3>
 
   <p>
-    There is no third credential for this endpoint. It accepts the pair the rest of the server accepts, and
-    whichever one arrives fixes the caller's tier.
+    The administrator's credential is the API key from the section above, presented raw in
+    <code>Authorization</code> with no scheme in front of it. An administrator session token is not a
+    credential this endpoint accepts: presented here, it is refused like any other. Beside the key, the
+    endpoint takes the listener's access code, and whichever credential arrives fixes the caller's tier.
   </p>
 
   <table>
     <caption>The two tiers, and what each one may do</caption>
     <thead><tr><th scope="col">Credential presented</th><th scope="col">Tier</th><th scope="col">What it opens</th></tr></thead>
     <tbody>
-      <tr><td><code>Authorization</code> with an administrator session token</td><td>Administrator</td><td>Read and write: the whole endpoint</td></tr>
+      <tr><td><code>Authorization</code> with the administrator API key</td><td>Administrator</td><td>Read and write: the whole endpoint</td></tr>
       <tr><td><code>X-Access-Code</code> with a listener access code</td><td>Read-only</td><td>The call history and the configuration reads, inside the scope that code carries</td></tr>
       <tr><td>Nothing, on a server with no access list</td><td>Read-only</td><td>The reads the anonymous listener is entitled to</td></tr>
       <tr><td>Anything the server does not accept</td><td>refused</td><td>An empty <code>401</code>, and the protocol handler is never reached</td></tr>
@@ -3139,10 +3154,9 @@ rm -f ${basename}.*</code></pre>
   </table>
 
   <p>
-    The administrator's credential is the one looked at first, so a leftover <code>X-Access-Code</code>
-    header cannot demote someone who presented the administrator's. Rejections are filed under the
-    <em>Assistant surface</em> subsystem, and what is kept is the address the request came from: the
-    credential itself never reaches the log.
+    The key is the one looked at first, so a leftover <code>X-Access-Code</code> header cannot demote
+    someone who presented the key. Rejections are filed under the <em>Assistant surface</em> subsystem,
+    and what is kept is the address the request came from: the credential itself never reaches the log.
   </p>
 
   <h3>What the endpoint carries</h3>
@@ -3150,24 +3164,27 @@ rm -f ${basename}.*</code></pre>
   <p>
     Every capability on the endpoint is a use case the server already has, reached through the handlers the
     administration interface goes through. Nothing new is added for an assistant, and no tool or prompt lets
-    one connect as a listener.
+    one connect as a listener. The section lists every capability the surface answers to, grouped by kind —
+    tools, resources, resource templates, and prompts — and reads that list live from the server's own
+    capability catalog, so it cannot drift from what the server registers. The tables below carry the same
+    list as of this release.
   </p>
 
   <table>
     <caption>The tools</caption>
     <thead><tr><th scope="col">Tool</th><th scope="col">Reach</th><th scope="col">What it does</th></tr></thead>
     <tbody>
-      <tr><td><code>list_systems</code></td><td>Read-only and administrator</td><td>The systems, as the configuration has them.</td></tr>
-      <tr><td><code>search_calls</code></td><td>Read-only and administrator</td><td>Searches the recorded calls, inside the caller's scope.</td></tr>
-      <tr><td><code>get_call</code></td><td>Read-only and administrator</td><td>One call, with its recording.</td></tr>
-      <tr><td><code>diagnose_feed_problem</code></td><td>Read-only and administrator</td><td>One pass over the calls, the log, and the configuration for a listener who hears nothing.</td></tr>
-      <tr><td><code>inspect_system</code></td><td>Administrator</td><td>A system with its sites, talkgroups, units, alerts, and colours.</td></tr>
-      <tr><td><code>search_logs</code></td><td>Administrator</td><td>The log, with the filters the log view has.</td></tr>
-      <tr><td><code>explain_error</code></td><td>Administrator</td><td>One log entry, read against the configuration that produced it.</td></tr>
-      <tr><td><code>analyze_health</code></td><td>Administrator</td><td>The deployment's state: the log's warnings and errors, the configuration, the retention.</td></tr>
-      <tr><td><code>manage_config</code></td><td>Administrator, writes</td><td>Reads and replaces a configuration section, and a system's sites, talkgroups, and units.</td></tr>
-      <tr><td><code>manage_access_user</code></td><td>Administrator, writes</td><td>Adds and removes listener access codes.</td></tr>
-      <tr><td><code>rotate_admin_password</code></td><td>Administrator, writes</td><td>Changes the administrator password.</td></tr>
+      <tr><td><code>list_systems</code></td><td>Read-only tier and administrator</td><td>The systems, as the configuration has them.</td></tr>
+      <tr><td><code>search_calls</code></td><td>Read-only tier and administrator</td><td>Searches the recorded calls, inside the caller's scope.</td></tr>
+      <tr><td><code>get_call</code></td><td>Read-only tier and administrator</td><td>One call, with its recording.</td></tr>
+      <tr><td><code>diagnose_feed_problem</code></td><td>Read-only tier and administrator</td><td>One pass over the calls, the log, and the configuration for a listener who hears nothing.</td></tr>
+      <tr><td><code>inspect_system</code></td><td>Administrator only</td><td>A system with its sites, talkgroups, units, alerts, and colours.</td></tr>
+      <tr><td><code>search_logs</code></td><td>Administrator only</td><td>The log, with the filters the log view has.</td></tr>
+      <tr><td><code>explain_error</code></td><td>Administrator only</td><td>One log entry, read against the configuration that produced it.</td></tr>
+      <tr><td><code>analyze_health</code></td><td>Administrator only</td><td>The deployment's state: the log's warnings and errors, the configuration, the retention.</td></tr>
+      <tr><td><code>manage_config</code></td><td>Administrator only, writes</td><td>Reads and replaces a configuration section, and a system's sites, talkgroups, and units.</td></tr>
+      <tr><td><code>manage_access_user</code></td><td>Administrator only, writes</td><td>Adds and removes listener access codes.</td></tr>
+      <tr><td><code>rotate_admin_password</code></td><td>Administrator only, writes</td><td>Changes the administrator password.</td></tr>
     </tbody>
   </table>
 
@@ -3192,11 +3209,11 @@ rm -f ${basename}.*</code></pre>
 
   <aside class="caution">
     <p>
-      Hand an assistant an administrator session token and it can change the deployment: create an access
-      code, overwrite a configuration section, set a new administrator password. A token like that is worth
-      treating as what it is — pass it only to the assistant doing the job, only for as long as the job
-      takes, and end the session when the job is finished. Tools that write leave their mark in the log, so
-      you can read back exactly what the assistant changed.
+      Hand an assistant the administrator API key and it can change the deployment: create an access
+      code, overwrite a configuration section, set a new administrator password. A key like that is worth
+      treating as what it is — pass it only to the assistant doing the job, and regenerate it when the
+      job is finished or when an assistant you no longer trust has held it. Tools that write leave their
+      mark in the log, so you can read back exactly what the assistant changed.
     </p>
   </aside>
 </section>
@@ -3923,7 +3940,7 @@ C:\rdio-scanner&gt; rdio-scanner.exe -service start</code></pre>
       <tr><td>Set the retention days</td><td>A deployment that keeps every call and every log entry forever keeps a recording of every transmission it has ever heard, on a disk that fills.</td><td><a href="#ch-13-options">13</a>, <a href="#ch-14-logs">14</a></td></tr>
       <tr><td>Keep the base directory readable by the deployment's account and by nobody who matters</td><td>The ini file, the database, the recordings, and the autocert cache are all in it. The database holds the password hash, the secret, the ingest keys, and the access codes.</td><td><a href="#ch-05-first-run">5</a></td></tr>
       <tr><td>Do not put credentials in a command line you type on a shared machine</td><td>A command-line argument is visible to every other process on the machine. The client reads the password from the environment first for this reason.</td><td><a href="#ch-18-command-line-client">18</a></td></tr>
-      <tr><td>Treat an administrator session token as a credential when you hand it to an assistant</td><td>The assistant surface writes when it presents that token: it can add an access code, replace a section, change the password.</td><td><a href="#ch-17-mcp-server">17</a></td></tr>
+      <tr><td>Treat the administrator API key as a credential when you hand it to an assistant</td><td>The assistant surface writes when it presents that key: it can add an access code, replace a section, change the password. Regenerate the key when an assistant you no longer trust has held it.</td><td><a href="#ch-17-mcp-server">17</a></td></tr>
       <tr><td>Back up the base directory before you update, and before you migrate</td><td>The migration rewrites the database in place.</td><td><a href="#ch-23-backup-and-restore">23</a>, <a href="#ch-24-upgrading-and-migrating">24</a></td></tr>
     </tbody>
   </table>
@@ -4883,7 +4900,6 @@ error: the database file /app/data/rdio-scanner.db is a folder
       <tr><td><code>-db_type &lt;dialect&gt;</code></td><td class="default"><code>sqlite</code></td><td>One of <code>sqlite</code>, <code>mariadb</code>, <code>mysql</code>, <code>postgresql</code>. <a href="#ch-07-database">7</a></td></tr>
       <tr><td><code>-db_user &lt;user&gt;</code></td><td class="default">—</td><td>The database account. <a href="#ch-07-database">7</a></td></tr>
       <tr><td><code>-listen &lt;address&gt;</code></td><td class="default"><code>:3000</code></td><td>The address the server answers on. No port means 3000. <a href="#ch-06-flags-and-ini">6</a></td></tr>
-      <tr><td><code>-mcp_server</code></td><td class="default">off</td><td>Mounts the assistant surface at <code>/mcp</code>. <a href="#ch-17-mcp-server">17</a></td></tr>
       <tr><td><code>-service &lt;action&gt;</code></td><td class="default">—</td><td><code>install</code>, <code>uninstall</code>, <code>start</code>, <code>stop</code>, <code>restart</code>; <code>run</code> is the manager's own action. <a href="#ch-21-running-as-a-service">21</a></td></tr>
       <tr><td><code>-ssl_auto_cert &lt;domain&gt;</code></td><td class="default">—</td><td>The one domain the server obtains a certificate for. <a href="#ch-19-tls">19</a></td></tr>
       <tr><td><code>-ssl_cert_file &lt;file&gt;</code></td><td class="default">—</td><td>The PEM certificate, chain appended. <a href="#ch-19-tls">19</a></td></tr>

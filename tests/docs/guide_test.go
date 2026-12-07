@@ -929,6 +929,7 @@ var sectionGuideChapters = map[string]string{
 	"Logs":        "ch-14-logs",
 	"Tools":       "ch-15-tools",
 	"OpenAPI":     "ch-16-rest-api",
+	"MCP Server":  "ch-17-mcp-server",
 }
 
 // the log chapter tabulates every subsystem the server files entries under, and the reference
