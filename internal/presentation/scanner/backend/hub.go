@@ -788,6 +788,12 @@ type listener struct {
 	quit    chan struct{}
 	stopped atomic.Bool
 
+	// gone is closed when the session's reader ends. The session is already forgotten by then, so no
+	// close frame will ever travel for it again, and the writer's select would otherwise sleep on
+	// until the next keepalive tick — holding the hub close, which waits for every writer, for the
+	// whole period on a connection that is already gone.
+	gone chan struct{}
+
 	// ctx belongs to the session and not to the request that opened it: a
 	// listener connection outlives the handler that upgraded it, and the
 	// session going away is what should stop the work done for it.
@@ -820,6 +826,7 @@ func newListener(hub *Hub, id string, conn *websocket.Conn, remoteAddr string) *
 		conn:       conn,
 		ctx:        ctx,
 		handshake:  time.AfterFunc(hub.handshakeWait, func() { conn.Close() }),
+		gone:       make(chan struct{}),
 		hub:        hub,
 		id:         id,
 		livefeed:   domain.NewLivefeed(),
@@ -835,6 +842,11 @@ func newListener(hub *Hub, id string, conn *websocket.Conn, remoteAddr string) *
 func (session *listener) read(dispatch Dispatch) {
 	defer func() {
 		session.hub.disconnect(session)
+
+		// The reader is the last goroutine that still holds the session and knows the writer is
+		// orphaned: wake it now, rather than let the hub close wait out the writer's keepalive on a
+		// connection that is already gone.
+		close(session.gone)
 
 		session.conn.Close()
 	}()
@@ -921,6 +933,12 @@ func (session *listener) write() {
 			if err := session.conn.WriteMessage(websocket.TextMessage, b); err != nil {
 				return
 			}
+
+		case <-session.gone:
+			// The session's reader has ended and the hub has forgotten the session: no frame will
+			// ever travel for it again, and the connection is on its way out with the reader.
+
+			return
 
 		case <-ticker.C:
 			if err := session.conn.SetWriteDeadline(time.Now().Add(session.hub.writeWait)); err != nil {

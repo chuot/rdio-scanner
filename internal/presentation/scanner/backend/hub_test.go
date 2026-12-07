@@ -545,6 +545,63 @@ func TestClosingTheHubWaitsForADepartureAlreadyOnItsWay(t *testing.T) {
 	}
 }
 
+// TestTheHubCloseDoesNotWaitForAListenerThatAlreadyLeft: when a listener's connection ends, its read
+// loop forgets the session and ends, and the writer goroutine is left waiting in a select that only a
+// delivered frame or the keepalive tick can wake. The hub close waits for every writer the hub ever
+// took over, so one listener that hung up before the shutdown holds the whole close for up to a full
+// keepalive period — fifty-four seconds in production, per abandoned connection. The test stretches
+// the keepalive so the wait cannot hide inside a short test, hangs the listener up, waits for the hub
+// to forget the session, and gives the close a deadline of its own.
+func TestTheHubCloseDoesNotWaitForAListenerThatAlreadyLeft(t *testing.T) {
+	f := newBareFixture(t, openSettings)
+
+	// A keepalive period long enough that a close waiting on the writer's tick cannot finish in the
+	// test: with the defect the close waits out the whole period.
+	f.hub.pingPeriod = 10 * time.Minute
+
+	id, conn := f.dial(t)
+	f.register(t, id)
+
+	// The listener hangs up on its own, which is what a client does when it moves on to the next
+	// server.
+	conn.Close()
+
+	// The hub forgets the session once the read loop has ended, and that is the moment the writer is
+	// orphaned: nothing left holds the session, and nothing left can wake the writer but the tick.
+	forgotten := time.Now().Add(2 * time.Second)
+
+	for {
+		f.hub.mutex.Lock()
+		_, still := f.hub.sessions[id]
+		f.hub.mutex.Unlock()
+
+		if !still {
+			break
+		}
+
+		if time.Now().After(forgotten) {
+			t.Fatal("the hub never forgot the session of the listener that hung up")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	closed := make(chan struct{})
+
+	go func() {
+		f.hub.Close(context.Background())
+
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the hub close waited for the writer of a listener whose connection had already gone: " +
+			"with the keepalive at ten minutes the close would have held the shutdown for the whole period")
+	}
+}
+
 // A listener that never gets a configuration is not left open forever:
 // the handshake window ends it, which is what drops a connection on a
 // restricted server whose access code never arrives.
