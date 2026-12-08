@@ -1385,9 +1385,11 @@ func TestTheGuideCarriesThePhoneAndUpdateFacts(t *testing.T) {
 // The operator's message arrives as a dialog the listener answers, and the screen chapter says
 // what the dialog does while it waits: the audio keeps playing, one OK retires the message on
 // the device that answered it, and a second message replaces the one on screen rather than
-// piling beside it. The names the dialog carries are quoted as the listener page prints them,
-// and the quick reference's message table names the dialog beside the other messages the page
-// puts up, for the reader who goes straight to the back of the guide.
+// piling beside it. The chapter also says the queue's shape — messages reach the screen one at
+// a time, in the order their windows open — so a reader waiting on a scheduled message knows
+// it is coming, not lost. The names the dialog carries are quoted as the listener page prints
+// them, and the quick reference's message table names the dialog beside the other messages the
+// page puts up, for the reader who goes straight to the back of the guide.
 func TestTheGuideCarriesTheMessageDialog(t *testing.T) {
 	body := userGuidePath(t)
 	text := userGuideSpokenText(t, body)
@@ -1410,9 +1412,11 @@ func TestTheGuideCarriesTheMessageDialog(t *testing.T) {
 		"until you answer it",
 		"does not come back on this device",
 		"replaces the text of the one on screen",
+		"one at a time",
+		"in order",
 	} {
 		if !strings.Contains(chapter, claim) {
-			t.Errorf("the guide's screen chapter never says %q, so the dialog reads as one that interrupts the page instead of waiting through it", claim)
+			t.Errorf("the guide's screen chapter never says %q, so the dialog reads as one that interrupts the page instead of waiting through it, or the queue reads as one that piles up", claim)
 		}
 	}
 

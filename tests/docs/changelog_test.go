@@ -571,9 +571,10 @@ func TestTheVersionEightEntrySaysWhatTheKeyReaches(t *testing.T) {
 }
 
 // The message is a listening-page change at both ends, and the entry says so on one line: the
-// section the administrator writes, the dialog the listener answers, and the two facts an operator
-// needs before sending — the server holds one message in memory only, and a device that answered
-// does not see it again.
+// section the administrator writes — with the list of what the server holds, the clone and the
+// delete on each row, and the queue that shows messages one at a time in the order their windows
+// open — the dialog the listener answers, and the two facts an operator needs before sending: the
+// server saves every message in its store, and a device that answered does not see it again.
 func TestTheVersionEightEntrySaysTheMessageWaitsUntilTheListenerAnswers(t *testing.T) {
 	section := versionEightSection(t)
 
@@ -594,9 +595,13 @@ func TestTheVersionEightEntrySaysTheMessageWaitsUntilTheListenerAnswers(t *testi
 
 		for _, phrase := range []string{
 			"message section",
-			"in memory only",
-			"restart clears it",
-			"replaces the first",
+			"upcoming",
+			"past",
+			"clone",
+			"delete",
+			"one at a time",
+			"in the order their windows open",
+			"restart loses none",
 			"dialog titled `Message`",
 			"answers `OK`",
 			"audio keeps playing",

@@ -2795,6 +2795,10 @@ func TestTheGuideSaysWhatTheMessageSectionCarries(t *testing.T) {
 		"Send",
 		"Message sent to listeners",
 		"The message was refused",
+		"Upcoming",
+		"Past",
+		"Clone message",
+		"Delete message",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the guide's administration chapter never says %q, which the Message section carries", want)
@@ -2806,15 +2810,22 @@ func TestTheGuideSaysWhatTheMessageSectionCarries(t *testing.T) {
 	}
 
 	for _, claim := range []string{
-		"one message at a time",
-		"in memory only",
-		"replaces the first",
+		"clone",
+		"delete",
+		"one at a time",
+		"in order",
 		"restart",
 		"the audio keeps playing",
 		"does not come back on that device",
 	} {
 		if !strings.Contains(text, claim) {
-			t.Errorf("the guide's administration chapter never says %q, so the one message the server holds reads as a history it keeps", claim)
+			t.Errorf("the guide's administration chapter never says %q, so the list and the queue read as something the section does not carry", claim)
+		}
+	}
+
+	for _, stale := range []string{"in memory only", "replaces the first"} {
+		if strings.Contains(text, stale) {
+			t.Errorf("the guide's administration chapter still says the message is held %q, but the server saves every message in its store and a restart loses none", stale)
 		}
 	}
 

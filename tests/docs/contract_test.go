@@ -926,8 +926,18 @@ func TestTheContractNamesTheMessageFrameTheListenerProtocolCarries(t *testing.T)
 		t.Errorf("the MSG command's pull never names the cursor, so a client cannot read what it asks with and what the server answers past")
 	}
 
-	if !strings.Contains(command.Pull, "{id, text}") || !strings.Contains(command.Push, "{id, text}") {
-		t.Errorf("the MSG command's pull and push do not both name the {id, text} the message travels as, so the two halves of the frame read as different things")
+	if !strings.Contains(command.Pull, "{id, text, notBefore}") || !strings.Contains(command.Push, "{id, text, notBefore}") {
+		t.Errorf("the MSG command's pull and push do not both name the {id, text, notBefore} the message travels as, so the two halves of the frame read as different things")
+	}
+
+	for key, text := range map[string]string{"pull": command.Pull, "push": command.Push} {
+		if !strings.Contains(strings.ToLower(text), "window") {
+			t.Errorf("the MSG command's %s never names the message's window, so a client cannot read why a scheduled message has not arrived yet", key)
+		}
+	}
+
+	if !strings.Contains(strings.ToLower(command.Push), "one at a time") || !strings.Contains(strings.ToLower(command.Push), "order") {
+		t.Errorf("the MSG command's push does not say messages reach the screens one at a time in the order their windows open, so a pile of scheduled sends reads as a pile of dialogs")
 	}
 
 	if !strings.Contains(strings.ToLower(command.Additive), "additive") {
@@ -1011,5 +1021,145 @@ func TestTheContractPublishesTheMessageSendAndWhatItAnswers(t *testing.T) {
 
 	if reply := contractSchema(t, "MessageSendReply"); reply["id"] != "integer" {
 		t.Errorf("the contract's MessageSendReply declares id as %q; the identifier is a number because a listener acknowledges with it and every send after takes a greater one", reply["id"])
+	}
+
+	var send struct {
+		Description string `json:"description"`
+	}
+
+	if err := json.Unmarshal(operations["post"], &send); err != nil {
+		t.Fatalf("reading the contract's POST /api/admin/message description: %v", err)
+	}
+
+	if strings.Contains(send.Description, "in memory only") {
+		t.Errorf("the contract's POST /api/admin/message still says the message is held %q, but the server saves every message in its store and a restart loses none", "in memory only")
+	}
+}
+
+// The section's list and the rows' delete are the send's siblings, and the contract publishes
+// them the way the server answers them: the list is the session's read of every message the
+// store holds, newest send first; the delete names one message by the identifier the send was
+// answered with, and an identifier the store does not hold is answered with not-found rather
+// than a pretended removal.
+func TestTheContractPublishesTheMessageListAndTheDeleteTheSectionRowsCarry(t *testing.T) {
+	path, ok := contractPaths(t)["/api/admin/message"]
+	if !ok {
+		t.Fatalf("the contract carries no /api/admin/message path, so the section's list reads from nothing the contract names")
+	}
+
+	var operations map[string]json.RawMessage
+
+	if err := json.Unmarshal(path, &operations); err != nil {
+		t.Fatalf("reading the contract's /api/admin/message: %v", err)
+	}
+
+	if _, ok := operations["get"]; !ok {
+		t.Fatalf("the contract carries no GET on /api/admin/message, so the section's list reads from nothing the contract names")
+	}
+
+	var list struct {
+		Security  []map[string][]string `json:"security"`
+		Responses map[string]struct {
+			Content map[string]struct {
+				Schema struct {
+					Ref string `json:"$ref"`
+				} `json:"schema"`
+			} `json:"content"`
+		} `json:"responses"`
+		Description string `json:"description"`
+	}
+
+	if err := json.Unmarshal(operations["get"], &list); err != nil {
+		t.Fatalf("reading the contract's GET /api/admin/message: %v", err)
+	}
+
+	names := []string{}
+
+	for _, requirement := range list.Security {
+		for name := range requirement {
+			names = append(names, name)
+		}
+	}
+
+	if len(names) != 1 || names[0] != "adminJwt" {
+		t.Errorf("the contract publishes GET /api/admin/message with the credentials %v; the list belongs to the session alone, as the send does", names)
+	}
+
+	answered := list.Responses["200"]
+
+	if len(answered.Content["application/json"].Schema.Ref) == 0 ||
+		answered.Content["application/json"].Schema.Ref != "#/components/schemas/MessageListReply" {
+		t.Errorf("the contract's GET /api/admin/message answers 200 with %q, not the MessageListReply the section's rows are built from",
+			answered.Content["application/json"].Schema.Ref)
+	}
+
+	if _, ok := list.Responses["401"]; !ok {
+		t.Errorf("the contract's GET /api/admin/message carries no 401, though a list without a session is refused at the door")
+	}
+
+	if !strings.Contains(strings.ToLower(list.Description), "newest") {
+		t.Errorf("the contract's GET /api/admin/message never says the list comes newest send first, so a reader cannot read the rows' order from the contract")
+	}
+
+	deletePath, ok := contractPaths(t)["/api/admin/message/{messageId}"]
+	if !ok {
+		t.Fatalf("the contract carries no /api/admin/message/{messageId} path, so the rows' delete names nothing the contract publishes")
+	}
+
+	var deleteOperations map[string]json.RawMessage
+
+	if err := json.Unmarshal(deletePath, &deleteOperations); err != nil {
+		t.Fatalf("reading the contract's /api/admin/message/{messageId}: %v", err)
+	}
+
+	if _, ok := deleteOperations["delete"]; !ok {
+		t.Fatalf("the contract carries no DELETE on /api/admin/message/{messageId}, so the rows' delete posts to nothing the contract names")
+	}
+
+	var removal struct {
+		Security  []map[string][]string `json:"security"`
+		Responses map[string]json.RawMessage `json:"responses"`
+	}
+
+	if err := json.Unmarshal(deleteOperations["delete"], &removal); err != nil {
+		t.Fatalf("reading the contract's DELETE /api/admin/message/{messageId}: %v", err)
+	}
+
+	names = nil
+
+	for _, requirement := range removal.Security {
+		for name := range requirement {
+			names = append(names, name)
+		}
+	}
+
+	if len(names) != 1 || names[0] != "adminJwt" {
+		t.Errorf("the contract publishes DELETE /api/admin/message/{messageId} with the credentials %v; the delete belongs to the session alone, as the send does", names)
+	}
+
+	for _, code := range []string{"200", "401", "404"} {
+		if _, ok := removal.Responses[code]; !ok {
+			t.Errorf("the contract's DELETE /api/admin/message/{messageId} carries no %s; an unknown identifier is answered with not-found, and a delete without a session is refused", code)
+		}
+	}
+
+	reply := contractSchema(t, "MessageListReply")
+
+	if reply["messages"] != "array" {
+		t.Errorf("the contract's MessageListReply declares messages as %q, and the list answers with an array of rows", reply["messages"])
+	}
+
+	entry := contractSchema(t, "MessageListEntry")
+
+	for property, kind := range map[string]string{
+		"id":        "integer",
+		"text":      "string",
+		"sentAt":    "string",
+		"notBefore": "string",
+		"notAfter":  "string",
+	} {
+		if entry[property] != kind {
+			t.Errorf("the contract's MessageListEntry declares %s as %q, and a row needs it a %s", property, entry[property], kind)
+		}
 	}
 }

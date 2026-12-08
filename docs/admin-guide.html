@@ -1512,7 +1512,7 @@ bcrypt_cost = 12</code></pre>
     <thead><tr><th scope="col">Section</th><th scope="col">What it carries</th><th scope="col">Chapter</th></tr></thead>
     <tbody>
       <tr><td>Dashboard</td><td>What the server is doing right now: how long it has been up, the listener connections it is holding, the directory watchers it started, the calls it recorded in the last 24 hours and the talkgroups busiest among them, and the errors and warnings its own log holds. It is the section you land on after signing in.</td><td><a href="#ch-08-administration-interface">8</a></td></tr>
-      <tr><td>Message</td><td>The words an operator sends to every listener's screen: the text, an optional window that delays when it shows and ends when it stops, and the send itself. The server holds one message at a time, in memory only.</td><td><a href="#ch-08-administration-interface">8</a></td></tr>
+      <tr><td>Message</td><td>The words an operator sends to every listener's screen: the text, an optional window that delays when it shows and ends when it stops, the send itself, and the list of what the server holds — upcoming and past — with a clone and a delete on every row. The server saves every message in its store; a restart loses none.</td><td><a href="#ch-08-administration-interface">8</a></td></tr>
       <tr><td>Systems</td><td>The systems: each row's own fields, and the system's list of blacklisted talkgroup references.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
       <tr><td>Sites</td><td>The sites of the system you have selected.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
       <tr><td>Talkgroups</td><td>The talkgroups of the system you have selected.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
@@ -1553,19 +1553,31 @@ bcrypt_cost = 12</code></pre>
     The Message section, directly below Dashboard in the navigation, carries the administration
     interface's one write to the listeners. Its <strong>Message</strong> field holds the words for
     every listener's screen, and <strong>Send</strong> posts them. The two optional fields,
-    <strong>Show from</strong> and <strong>Show until</strong>, give the message a window: the
-    server withholds it until the first moment and stops delivering it after the second, and a
-    listener who connects after the window has closed never sees it. A send the server takes
-    answers with <em>Message sent to listeners</em> and clears the fields; a refused one — empty text,
-    or a window that runs backwards or has already closed — answers with <em>The message was
-    refused</em>, and the text stands for the correction.
+    <strong>Show from</strong> and <strong>Show until</strong>, sit side by side and give the
+    message a window: the server withholds it until the first moment and stops delivering it after
+    the second, and a listener who connects after the window has closed never sees it. A send the
+    server takes answers with <em>Message sent to listeners</em> and clears the fields; a refused
+    one — empty text, or a window that runs backwards or has already closed — answers with
+    <em>The message was refused</em>, and the text stands for the correction.
   </p>
   <p>
-    The server holds one message at a time, and it holds it in memory only: sending a second message
-    replaces the first whether or not any listener has answered it, and a restart of the server drops
-    whatever it held. On the listeners' screens the message waits in a dialog until the listener
-    answers <strong>OK</strong>; the audio keeps playing while it waits, and a message a device has
-    answered does not come back on that device.
+    Beneath the send form the section lists every message the server holds, newest send first, in
+    two groups: <strong>Upcoming</strong> for the messages whose windows have not opened or have
+    not closed yet, and <strong>Past</strong> for the rest. Each row names the message's text, the
+    instant it was sent, and its window, and carries the two things an operator does with it —
+    clone it into the form, or delete it — as two icon buttons: <strong>Clone message</strong>,
+    which fills the send form with the row's text and window so the same words can go again, and
+    <strong>Delete message</strong>, which removes the row and cancels its delivery. A delete the
+    server takes answers with <em>Message deleted</em>; a refused one answers with <em>The delete
+    was refused</em>.
+  </p>
+  <p>
+    The server saves every message in its store: a restart loses none of them, and the list keeps
+    its rows across restarts. Messages reach the listeners' screens one at a time and in order: a
+    message with no window goes at once, and a scheduled one waits for its window to open, the
+    messages showing in the order their windows open. On the listeners' screens the message waits
+    in a dialog until the listener answers <strong>OK</strong>; the audio keeps playing while it
+    waits, and a message a device has answered does not come back on that device.
   </p>
 
   <h3>Rows, the save bar, and the conflict banner</h3>
@@ -3043,7 +3055,9 @@ rm -f ${basename}.*</code></pre>
       <tr><td><code>GET /api/admin/alerts</code></td><td>session</td><td>The named alert oscillator sequences the alert selects list.</td></tr>
       <tr><td><code>POST /api/admin/logs</code></td><td>session</td><td>Searches the log: sort order, date, level, subsystem, text, and paging.</td></tr>
       <tr><td><code>GET /api/admin/status</code></td><td>session</td><td>Reads what the server is doing right now: uptime, open connections, the watchers actually running, the calls waiting out a hold, the last 24 hours of calls, and the errors and warnings the log holds. The dashboard is built from this read.</td></tr>
-      <tr><td><code>POST /api/admin/message</code></td><td>session</td><td>Sends a message to the listeners' screens: the text becomes the current message and travels to the listeners as a message frame, with an optional window that delays its delivery until it opens and ends it when it closes. The server holds the message in memory only; a restart clears it.</td></tr>
+      <tr><td><code>GET /api/admin/message</code></td><td>session</td><td>Lists every message the server holds, newest send first, for the Message section's list.</td></tr>
+      <tr><td><code>POST /api/admin/message</code></td><td>session</td><td>Sends a message to the listeners' screens: the text is saved in the server's store and travels to the listeners as a message frame, with an optional window that delays its delivery until it opens and ends it when it closes. Messages reach the screens one at a time, in order of their windows.</td></tr>
+      <tr><td><code>DELETE /api/admin/message/{messageId}</code></td><td>session</td><td>Deletes one message by the identifier the send was answered with, cancelling its delivery; an identifier the server does not hold is answered with not-found.</td></tr>
       <tr><td><code>GET /api/admin/mcp</code></td><td>session</td><td>Reads the MCP Server section: whether the surface answers, and the administrator API key.</td></tr>
       <tr><td><code>PUT /api/admin/mcp</code></td><td>session</td><td>Saves the MCP Server section: the switch takes effect the moment the save lands, and the key the body carries replaces the stored one.</td></tr>
       <tr><td><code>GET /api/admin/mcp/capabilities</code></td><td>session</td><td>Lists every capability the surface carries, grouped by kind, read live from the capability catalog.</td></tr>
