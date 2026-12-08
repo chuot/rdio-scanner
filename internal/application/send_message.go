@@ -18,6 +18,7 @@ package application
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -56,20 +57,21 @@ func NewSendMessageHandler(store *MessageStore) *SendMessageHandler {
 	return &SendMessageHandler{store: store}
 }
 
-// Handle carries the send to the store, which assigns the identifier, holds the message as the
-// current one, and pushes it or schedules its delivery according to its window.
+// Handle carries the send to the store, which assigns the identifier, writes the message to the
+// table, and pushes it or schedules its delivery according to its window.
 func (handler *SendMessageHandler) Handle(ctx context.Context, command SendMessageCommand) (SendMessageResult, error) {
-	return handler.store.Send(command)
+	return handler.store.Send(ctx, command)
 }
 
-// GetCurrentMessageQuery is a listener's pull: the last identifier it acknowledged. A message
-// at or below the cursor has already been seen and is not handed out again.
+// GetCurrentMessageQuery is a listener's pull: the last identifier it acknowledged. The store
+// answers with the first message in delivery order that is deliverable for the cursor — its
+// identifier above it, or the cursor's own message having opened its window strictly earlier.
 type GetCurrentMessageQuery struct {
 	Cursor int64
 }
 
-// GetCurrentMessageHandler is the pull query's entry point, answered from the store's current
-// message.
+// GetCurrentMessageHandler is the pull query's entry point, answered from the table: the first
+// message in delivery order that is deliverable for the cursor and whose window is open now.
 type GetCurrentMessageHandler struct {
 	store *MessageStore
 }
@@ -79,44 +81,47 @@ func NewGetCurrentMessageHandler(store *MessageStore) *GetCurrentMessageHandler 
 	return &GetCurrentMessageHandler{store: store}
 }
 
-// Handle returns the current message when there is one the listener has not seen and its window
-// is open, and reports false otherwise: no message held, the window not open yet or already
-// closed, or the identifier at or below the cursor.
+// Handle returns the first deliverable message when there is one — no message held, the window
+// not open yet or already closed, and a cursor above everything in delivery order all answer
+// with nothing — and reports false otherwise.
 func (handler *GetCurrentMessageHandler) Handle(ctx context.Context, query GetCurrentMessageQuery) (domain.Message, bool) {
-	return handler.store.Current(query)
+	return handler.store.Current(ctx, query)
 }
 
-// MessageStore holds the one message the server currently has: what it is, the identifier the
-// next send must stay above, and the scheduled delivery a message whose window has not opened
-// yet rides on. The message lives in memory alone — a restart loses it, and that is recorded.
+// MessageStore holds the server's messages: the identifier the next send must stay above, and
+// the scheduled delivery each future-window message rides on. Every send is a row in the
+// repository — the history keeps every send, and a restart loses none of them — and every
+// delivery reads the table fresh, so a deleted message is never pushed and never pulled again.
 type MessageStore struct {
 	hub       ports.Hub
 	scheduler ports.Scheduler
 	clock     ports.Clock
+	repo      ports.MessageRepository
 
-	mutex   sync.Mutex
-	held    bool
-	current domain.Message
-	lastID  int64
-	pending ports.Timer
+	mutex  sync.Mutex
+	lastID int64
+	timers map[int64]ports.Timer
 }
 
 // NewMessageStore returns a store that delivers through the hub, schedules through the
-// scheduler, and reads the time from the clock.
-func NewMessageStore(hub ports.Hub, scheduler ports.Scheduler, clock ports.Clock) *MessageStore {
+// scheduler, reads the time from the clock, and keeps its messages in the repository.
+func NewMessageStore(hub ports.Hub, scheduler ports.Scheduler, clock ports.Clock, repo ports.MessageRepository) *MessageStore {
 	return &MessageStore{
 		hub:       hub,
 		scheduler: scheduler,
 		clock:     clock,
+		repo:      repo,
+		timers:    map[int64]ports.Timer{},
 	}
 }
 
-// Send holds the message as the current one and delivers it: at once when its window is open,
-// through the scheduler when the window has not opened yet. A send replaces whatever was held,
-// cancelling the delivery the replaced message had scheduled. The text is made safe and capped,
-// and a send that cannot carry a message — empty text, an inverted window, a window that has
-// already closed — is refused with ErrMessageRefused and holds or pushes nothing.
-func (store *MessageStore) Send(command SendMessageCommand) (SendMessageResult, error) {
+// Send writes the message and delivers it: at once when its window is open, through the
+// scheduler when the window has not opened yet. A send never displaces another message — the
+// history keeps every send, and each scheduled message rides its own timer. The text is made
+// safe and capped, and a send that cannot carry a message — empty text, an inverted window, a
+// window that has already closed — is refused with ErrMessageRefused and writes or pushes
+// nothing.
+func (store *MessageStore) Send(ctx context.Context, command SendMessageCommand) (SendMessageResult, error) {
 	now := store.clock.Now()
 
 	text := strings.TrimSpace(domain.SanitizeText(command.Text, domain.MaxMessageLength))
@@ -140,31 +145,24 @@ func (store *MessageStore) Send(command SendMessageCommand) (SendMessageResult, 
 
 	message := domain.Message{
 		ID:        domain.NextMessageID(now, store.lastID),
+		SentAt:    now,
 		Text:      text,
 		NotBefore: command.NotBefore,
 		NotAfter:  command.NotAfter,
 	}
 
 	store.lastID = message.ID
-	store.held = true
-	store.current = message
 
-	if store.pending != nil {
-		store.pending.Cancel()
-		store.pending = nil
+	if err := store.repo.SaveMessage(ctx, message); err != nil {
+		return SendMessageResult{}, err
 	}
 
 	if !command.NotBefore.IsZero() && command.NotBefore.After(now) {
 		scheduled := message
+		delay := command.NotBefore.Sub(now)
 
-		store.pending = store.scheduler.Schedule(command.NotBefore.Sub(now), func() {
-			store.mutex.Lock()
-			stillCurrent := store.held && store.current.ID == scheduled.ID
-			store.mutex.Unlock()
-
-			if stillCurrent {
-				store.hub.BroadcastMessage(scheduled)
-			}
+		store.timers[scheduled.ID] = store.scheduler.Schedule(delay, func() {
+			store.deliverWhenOpened(context.Background(), scheduled.ID)
 		})
 	} else {
 		store.hub.BroadcastMessage(message)
@@ -173,18 +171,140 @@ func (store *MessageStore) Send(command SendMessageCommand) (SendMessageResult, 
 	return SendMessageResult{ID: message.ID}, nil
 }
 
+// deliverWhenOpened is a scheduled window opening arriving: the table is read again before
+// anything is broadcast, so a message deleted before its window opened is never pushed, and the
+// row that is broadcast is the row the table holds.
+func (store *MessageStore) deliverWhenOpened(ctx context.Context, id int64) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	delete(store.timers, id)
+
+	listed, err := store.repo.AllMessages(ctx)
+	if err != nil {
+		return
+	}
+
+	for _, message := range listed {
+		if message.ID == id && message.IsActive(store.clock.Now()) {
+			store.hub.BroadcastMessage(message)
+
+			return
+		}
+	}
+}
+
 // Current returns the message a pull at the given cursor should receive, when there is one: the
-// held message, only while its window is open and its identifier is above the cursor. A message
-// at or below the cursor has already been acknowledged and is not handed out again.
-func (store *MessageStore) Current(query GetCurrentMessageQuery) (domain.Message, bool) {
+// first message in delivery order that is deliverable for the cursor and whose window is open
+// now. Delivery orders by window-opening instant — messages with no not-before first, ties
+// broken by identifier — because an identifier orders sends, not openings. A message is
+// deliverable when its identifier is above the cursor, or when the message the cursor names
+// opened its window strictly earlier: a scheduled message must not be lost behind the cursor of
+// one that opened after it. A cursor naming a deleted message falls back to the identifier rule
+// alone, which can only under-deliver in the direction a delete intends.
+func (store *MessageStore) Current(ctx context.Context, query GetCurrentMessageQuery) (domain.Message, bool) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	listed, err := store.repo.AllMessages(ctx)
+	if err != nil {
+		return domain.Message{}, false
+	}
+
 	now := store.clock.Now()
+
+	active := make([]domain.Message, 0, len(listed))
+
+	for _, message := range listed {
+		if message.IsActive(now) {
+			active = append(active, message)
+		}
+	}
+
+	sort.Slice(active, func(i, j int) bool {
+		left, right := openingOf(active[i]), openingOf(active[j])
+
+		if !left.Equal(right) {
+			return left.Before(right)
+		}
+
+		return active[i].ID < active[j].ID
+	})
+
+	var cursorMessage *domain.Message
+
+	for i := range listed {
+		if listed[i].ID == query.Cursor {
+			cursorMessage = &listed[i]
+			break
+		}
+	}
+
+	for _, message := range active {
+		if message.ID > query.Cursor {
+			return message, true
+		}
+
+		if cursorMessage != nil && openingOf(*cursorMessage).Before(openingOf(message)) {
+			return message, true
+		}
+	}
+
+	return domain.Message{}, false
+}
+
+// openingOf is the instant a message's window opens: its not-before, and the zero instant when
+// it names none — an immediate message opens before every scheduled one, and the zero instant is
+// how delivery order says so.
+func openingOf(message domain.Message) time.Time {
+	return message.NotBefore
+}
+
+// List reads every message the server holds, newest send first — the record of what has been
+// sent, upcoming and past alike, the groups the reader derives from the window instants.
+func (store *MessageStore) List(ctx context.Context) ([]domain.Message, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	return store.repo.AllMessages(ctx)
+}
+
+// Delete removes a message for good: its scheduled timer is cancelled before it can fire, the
+// row leaves the repository, and a pull never answers it again. A message already on a
+// listener's screen stays there until that listener acknowledges it — the delete stops future
+// delivery, it does not yank a dialog out from under anyone reading it.
+func (store *MessageStore) Delete(ctx context.Context, command DeleteMessageCommand) (DeleteMessageResult, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	if timer, ok := store.timers[command.ID]; ok {
+		timer.Cancel()
+		delete(store.timers, command.ID)
+	}
+
+	removed, err := store.repo.DeleteMessage(ctx, command.ID)
+	if err != nil {
+		return DeleteMessageResult{}, err
+	}
+
+	return DeleteMessageResult{Removed: removed}, nil
+}
+
+// Seed guards the identifier across a restart: the highest identifier the table holds becomes
+// the floor the next send must stay above, so the clock's guarantee holds over the rows written
+// before the restart the way it holds within a run.
+func (store *MessageStore) Seed(ctx context.Context) error {
+	highest, err := store.repo.HighestMessageID(ctx)
+	if err != nil {
+		return err
+	}
 
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 
-	if !store.held || !store.current.IsActive(now) || store.current.ID <= query.Cursor {
-		return domain.Message{}, false
+	if highest > store.lastID {
+		store.lastID = highest
 	}
 
-	return store.current, true
+	return nil
 }

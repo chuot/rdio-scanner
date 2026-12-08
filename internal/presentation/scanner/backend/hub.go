@@ -351,7 +351,7 @@ func (hub *Hub) BroadcastMessage(message domain.Message) {
 	hub.mutex.Unlock()
 
 	for _, session := range targets {
-		hub.deliver(session, delivery{frame: Message{Command: CommandMessage, Payload: dto.MessagePayload{ID: message.ID, Text: message.Text}}})
+		hub.deliver(session, delivery{frame: Message{Command: CommandMessage, Payload: dto.NewMessagePayload(message)}})
 	}
 }
 

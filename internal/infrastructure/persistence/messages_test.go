@@ -123,7 +123,7 @@ func TestMigrateCreatingTheMessagesTableTwiceIsTheSameAsOnce(t *testing.T) {
 		Text:   "the table stands",
 	}
 
-	if err := messages.Add(context.Background(), kept); err != nil {
+	if err := messages.SaveMessage(context.Background(), kept); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
@@ -139,7 +139,7 @@ func TestMigrateCreatingTheMessagesTableTwiceIsTheSameAsOnce(t *testing.T) {
 		t.Errorf("the second start changed the schema: %v then %v", once, twice)
 	}
 
-	listed, err := messages.List(context.Background())
+	listed, err := messages.AllMessages(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -208,11 +208,11 @@ func TestMessagesAddWritesAndListReadsBackTheMessageWhole(t *testing.T) {
 		NotAfter:  time.UnixMilli(110),
 	}
 
-	if err := messages.Add(context.Background(), written); err != nil {
+	if err := messages.SaveMessage(context.Background(), written); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
-	listed, err := messages.List(context.Background())
+	listed, err := messages.AllMessages(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -235,11 +235,11 @@ func TestMessagesWithoutAWindowReadBackWithoutBounds(t *testing.T) {
 
 	written := domain.Message{ID: 130, SentAt: time.UnixMilli(100), Text: "right now"}
 
-	if err := messages.Add(context.Background(), written); err != nil {
+	if err := messages.SaveMessage(context.Background(), written); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
-	listed, err := messages.List(context.Background())
+	listed, err := messages.AllMessages(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -265,12 +265,12 @@ func TestMessagesListComesBackNewestSendFirst(t *testing.T) {
 		{ID: 120, SentAt: time.UnixMilli(30), Text: "third"},
 		{ID: 110, SentAt: time.UnixMilli(20), Text: "second"},
 	} {
-		if err := messages.Add(context.Background(), message); err != nil {
+		if err := messages.SaveMessage(context.Background(), message); err != nil {
 			t.Fatalf("Add %d: %v", message.ID, err)
 		}
 	}
 
-	listed, err := messages.List(context.Background())
+	listed, err := messages.AllMessages(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -301,12 +301,12 @@ func TestMessagesDeleteRemovesTheRowAndReportsWhatItRemoved(t *testing.T) {
 		{ID: 100, SentAt: time.UnixMilli(10), Text: "stays"},
 		{ID: 110, SentAt: time.UnixMilli(20), Text: "goes"},
 	} {
-		if err := messages.Add(context.Background(), message); err != nil {
+		if err := messages.SaveMessage(context.Background(), message); err != nil {
 			t.Fatalf("Add %d: %v", message.ID, err)
 		}
 	}
 
-	removed, err := messages.Delete(context.Background(), 110)
+	removed, err := messages.DeleteMessage(context.Background(), 110)
 	if err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestMessagesDeleteRemovesTheRowAndReportsWhatItRemoved(t *testing.T) {
 		t.Error("Delete reported removing nothing, want the row removed")
 	}
 
-	again, err := messages.Delete(context.Background(), 110)
+	again, err := messages.DeleteMessage(context.Background(), 110)
 	if err != nil {
 		t.Fatalf("Delete a second time: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestMessagesDeleteRemovesTheRowAndReportsWhatItRemoved(t *testing.T) {
 		t.Error("Delete reported removing a row the table no longer holds")
 	}
 
-	listed, err := messages.List(context.Background())
+	listed, err := messages.AllMessages(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -336,7 +336,7 @@ func TestMessagesDeleteRemovesTheRowAndReportsWhatItRemoved(t *testing.T) {
 
 // The identifier guard seeds from the table's highest row: with rows the guard reads the
 // largest identifier, and with no rows it reads zero.
-func TestMessagesHighestIDReadsTheTopOfTheTable(t *testing.T) {
+func TestMessagesHighestMessageIDReadsTheTopOfTheTable(t *testing.T) {
 	db := openEmptyDatabase(t)
 
 	if err := Migrate(context.Background(), db, DialectSqlite, fixedClock{migrationInstant}, nil); err != nil {
@@ -345,35 +345,35 @@ func TestMessagesHighestIDReadsTheTopOfTheTable(t *testing.T) {
 
 	messages := NewMessages(db, DialectSqlite)
 
-	empty, err := messages.HighestID(context.Background())
+	empty, err := messages.HighestMessageID(context.Background())
 	if err != nil {
-		t.Fatalf("HighestID over an empty table: %v", err)
+		t.Fatalf("HighestMessageID over an empty table: %v", err)
 	}
 
 	if empty != 0 {
-		t.Errorf("HighestID over an empty table reads %d, want 0", empty)
+		t.Errorf("HighestMessageID over an empty table reads %d, want 0", empty)
 	}
 
 	for _, id := range []int64{100, 120, 110} {
-		if err := messages.Add(context.Background(), domain.Message{ID: id, SentAt: time.UnixMilli(id), Text: "row"}); err != nil {
+		if err := messages.SaveMessage(context.Background(), domain.Message{ID: id, SentAt: time.UnixMilli(id), Text: "row"}); err != nil {
 			t.Fatalf("Add %d: %v", id, err)
 		}
 	}
 
-	highest, err := messages.HighestID(context.Background())
+	highest, err := messages.HighestMessageID(context.Background())
 	if err != nil {
-		t.Fatalf("HighestID: %v", err)
+		t.Fatalf("HighestMessageID: %v", err)
 	}
 
 	if highest != 120 {
-		t.Errorf("HighestID reads %d, want 120", highest)
+		t.Errorf("HighestMessageID reads %d, want 120", highest)
 	}
 }
 
 // Deleting the topmost row leaves the guard at the next row below it: the identifier comes
 // from the clock and stays above every identifier the clock has passed, so a fresh send can
 // never inherit a deleted row's identifier.
-func TestMessagesHighestIDFallsBackWhenTheTopRowIsDeleted(t *testing.T) {
+func TestMessagesHighestMessageIDFallsBackWhenTheTopRowIsDeleted(t *testing.T) {
 	db := openEmptyDatabase(t)
 
 	if err := Migrate(context.Background(), db, DialectSqlite, fixedClock{migrationInstant}, nil); err != nil {
@@ -383,22 +383,22 @@ func TestMessagesHighestIDFallsBackWhenTheTopRowIsDeleted(t *testing.T) {
 	messages := NewMessages(db, DialectSqlite)
 
 	for _, id := range []int64{100, 120, 110} {
-		if err := messages.Add(context.Background(), domain.Message{ID: id, SentAt: time.UnixMilli(id), Text: "row"}); err != nil {
+		if err := messages.SaveMessage(context.Background(), domain.Message{ID: id, SentAt: time.UnixMilli(id), Text: "row"}); err != nil {
 			t.Fatalf("Add %d: %v", id, err)
 		}
 	}
 
-	if _, err := messages.Delete(context.Background(), 120); err != nil {
+	if _, err := messages.DeleteMessage(context.Background(), 120); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 
-	highest, err := messages.HighestID(context.Background())
+	highest, err := messages.HighestMessageID(context.Background())
 	if err != nil {
-		t.Fatalf("HighestID: %v", err)
+		t.Fatalf("HighestMessageID: %v", err)
 	}
 
 	if highest != 110 {
-		t.Errorf("HighestID reads %d with the top row deleted, want 110", highest)
+		t.Errorf("HighestMessageID reads %d with the top row deleted, want 110", highest)
 	}
 }
 
@@ -427,11 +427,11 @@ func TestMessagesStoreRunsOverTheOpenedFile(t *testing.T) {
 
 	messages := NewMessages(reopened, DialectSqlite)
 
-	if err := messages.Add(context.Background(), domain.Message{ID: 140, SentAt: time.UnixMilli(40), Text: "a restart keeps me"}); err != nil {
+	if err := messages.SaveMessage(context.Background(), domain.Message{ID: 140, SentAt: time.UnixMilli(40), Text: "a restart keeps me"}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
-	listed, err := messages.List(context.Background())
+	listed, err := messages.AllMessages(context.Background())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}

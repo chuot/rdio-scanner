@@ -29,25 +29,31 @@ import (
 func newMessageFixture() *messageFixture {
 	fixture := &messageFixture{
 		hub:       fakes.NewHub(),
+		messages:  fakes.NewMessages(),
 		scheduler: fakes.NewScheduler(),
 		clock:     fakes.NewClock(time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)),
 	}
 
-	fixture.store = NewMessageStore(fixture.hub, fixture.scheduler, fixture.clock)
+	fixture.store = NewMessageStore(fixture.hub, fixture.scheduler, fixture.clock, fixture.messages)
 	fixture.send = NewSendMessageHandler(fixture.store)
 	fixture.current = NewGetCurrentMessageHandler(fixture.store)
+	fixture.delete = NewDeleteMessageHandler(fixture.store)
+	fixture.list = NewListMessagesHandler(fixture.store)
 
 	return fixture
 }
 
 type messageFixture struct {
 	hub       *fakes.Hub
+	messages  *fakes.Messages
 	scheduler *fakes.Scheduler
 	clock     *fakes.Clock
 
 	store   *MessageStore
 	send    *SendMessageHandler
 	current *GetCurrentMessageHandler
+	delete  *DeleteMessageHandler
+	list    *ListMessagesHandler
 }
 
 func (fixture *messageFixture) sendText(text string) (SendMessageResult, error) {
@@ -157,40 +163,208 @@ func TestAMessageWithAFutureOpeningIsHeldUntilItsWindowOpens(t *testing.T) {
 	}
 }
 
-// Replacing a held message cancels the delivery its window had scheduled: the replaced message is
-// never delivered, and only the replacement is.
-func TestReplacingAHeldMessageCancelsItsScheduledDelivery(t *testing.T) {
+// A send does not displace a held message: the history keeps every send, each scheduled message
+// rides its own timer, and both reach the listener — the held one when its window opens.
+func TestASendDoesNotDisplaceAHeldMessage(t *testing.T) {
 	fixture := newMessageFixture()
 	fixture.hub.Open("listener", "10.0.0.1")
 
+	heldOpening := fixture.clock.Now().Add(90 * time.Minute)
+	otherOpening := fixture.clock.Now().Add(time.Hour)
+
+	held, err := fixture.send.Handle(context.Background(), SendMessageCommand{Text: "held", NotBefore: heldOpening})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	immediate, err := fixture.sendText("sent now")
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if fixture.scheduler.PendingCount() != 1 {
+		t.Errorf("the scheduler holds %d pending deliveries, want the held message's own timer left standing", fixture.scheduler.PendingCount())
+	}
+
+	fixture.clock.At = otherOpening
+	fixture.scheduler.RunDue(time.Hour)
+
+	delivered := fixture.deliveries("listener")
+	if len(delivered) != 1 || delivered[0].ID != immediate.ID {
+		t.Errorf("after the earlier opening the listener received %v, want only the immediate send pushed", delivered)
+	}
+
+	fixture.clock.At = heldOpening
+	fixture.scheduler.RunDue(90 * time.Minute)
+
+	delivered = fixture.deliveries("listener")
+	if len(delivered) != 2 || delivered[1].ID != held.ID {
+		t.Errorf("after the held window opened the listener received %v, want both sends delivered", delivered)
+	}
+
+	listed, err := fixture.list.Handle(context.Background(), ListMessagesQuery{})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if len(listed) != 2 {
+		t.Errorf("the history keeps %d messages, want every send kept", len(listed))
+	}
+}
+
+// The case ordered delivery exists for: a message sent first but opening second is still
+// deliverable after the listener acknowledges a message that opened earlier — the cursor's own
+// message opened strictly before this one's window does, so the identifier rule alone must not
+// drop it.
+func TestAMessageThatOpensAfterTheCursorMessageIsStillDelivered(t *testing.T) {
+	fixture := newMessageFixture()
+
+	secondOpening := fixture.clock.Now().Add(time.Hour)
+	firstOpening := fixture.clock.Now().Add(2 * time.Hour)
+
+	opensLater, err := fixture.send.Handle(context.Background(), SendMessageCommand{Text: "sent first, opens second", NotBefore: firstOpening})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	opensEarlier, err := fixture.send.Handle(context.Background(), SendMessageCommand{Text: "sent second, opens first", NotBefore: secondOpening})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if opensLater.ID >= opensEarlier.ID {
+		t.Fatalf("the identifiers = %d and %d, want the first send below the second", opensLater.ID, opensEarlier.ID)
+	}
+
+	// The first window opens: the message sent second is the one delivered.
+	fixture.clock.At = secondOpening
+	fixture.scheduler.RunDue(time.Hour)
+
+	message, found := fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: 0})
+	if !found || message.ID != opensEarlier.ID {
+		t.Errorf("the pull answered %v (found %t), want the message that opened first", message, found)
+	}
+
+	// The listener acknowledges it; the other message's window then opens. The pull must still
+	// answer it, even though its identifier sits below the cursor.
+	fixture.clock.At = firstOpening
+	fixture.scheduler.RunDue(2 * time.Hour)
+
+	message, found = fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: opensEarlier.ID})
+	if !found || message.ID != opensLater.ID {
+		t.Errorf("the pull answered %v (found %t), want the message that opens after the cursor's message", message, found)
+	}
+}
+
+// Ties in delivery order break by identifier: two messages with no window opening share the
+// first position, and the lower identifier is the one a pull answers with.
+func TestDeliveryOrderBreaksTiesByIdentifier(t *testing.T) {
+	fixture := newMessageFixture()
+
+	first, err := fixture.sendText("first")
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	second, err := fixture.sendText("second")
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	message, found := fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: 0})
+	if !found || message.ID != first.ID {
+		t.Errorf("the pull answered %v (found %t), want the lower identifier first", message, found)
+	}
+
+	message, found = fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: first.ID})
+	if !found || message.ID != second.ID {
+		t.Errorf("the pull answered %v (found %t), want the message above the cursor", message, found)
+	}
+
+	if _, found := fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: second.ID}); found {
+		t.Error("a cursor above everything was answered, want nothing")
+	}
+}
+
+// A cursor naming a deleted message falls back to the identifier rule alone: a message whose
+// identifier sits below the deleted cursor is not delivered, because there is no window opening
+// left to compare it against.
+func TestACursorNamingADeletedMessageFallsBackToTheIdentifierRule(t *testing.T) {
+	fixture := newMessageFixture()
+
 	opening := fixture.clock.Now().Add(time.Hour)
 
-	replaced, err := fixture.send.Handle(context.Background(), SendMessageCommand{Text: "replaced", NotBefore: opening})
+	windowed, err := fixture.send.Handle(context.Background(), SendMessageCommand{Text: "windowed", NotBefore: opening})
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
 
-	replacement, err := fixture.sendText("replacement")
+	newer, err := fixture.sendText("newer")
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
 
-	if fixture.scheduler.PendingCount() != 0 {
-		t.Errorf("the scheduler still holds %d pending deliveries after the replacement, want none", fixture.scheduler.PendingCount())
+	if _, err := fixture.delete.Handle(context.Background(), DeleteMessageCommand{ID: newer.ID}); err != nil {
+		t.Fatalf("Handle: %v", err)
 	}
 
 	fixture.clock.At = opening
 	fixture.scheduler.RunDue(time.Hour)
 
-	for _, message := range fixture.deliveries("listener") {
-		if message.ID == replaced.ID {
-			t.Errorf("the replaced message was delivered although its delivery was cancelled")
-		}
+	if _, found := fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: newer.ID}); found {
+		t.Error("a message below a deleted cursor was delivered, want the identifier rule alone")
 	}
 
-	message, found := fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: 0})
-	if !found || message.ID != replacement.ID {
-		t.Errorf("the current message = %v (found %t), want the replacement", message, found)
+	if _, found := fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: windowed.ID - 1}); !found {
+		t.Error("the windowed message was not delivered to a cursor below it, want it answered")
+	}
+}
+
+// The scheduled fire re-reads the table before broadcasting: a message whose row is gone — the
+// delete never reached the store's timer — is never pushed.
+func TestTheScheduledFireReadsTheTableAgainBeforeBroadcasting(t *testing.T) {
+	fixture := newMessageFixture()
+	fixture.hub.Open("listener", "10.0.0.1")
+
+	opening := fixture.clock.Now().Add(time.Hour)
+
+	scheduled, err := fixture.send.Handle(context.Background(), SendMessageCommand{Text: "scheduled", NotBefore: opening})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	delete(fixture.messages.Stored, scheduled.ID)
+
+	fixture.clock.At = opening
+	fixture.scheduler.RunDue(time.Hour)
+
+	if len(fixture.deliveries("listener")) != 0 {
+		t.Errorf("the listener received %v, want the fire to read the table and push nothing", fixture.deliveries("listener"))
+	}
+}
+
+// The seed guards the identifier across a restart: a send after seeding stays above the highest
+// identifier the table holds, the way the clock's guarantee holds within a run.
+func TestSeedKeepsTheIdentifierGuardAboveTheTable(t *testing.T) {
+	fixture := newMessageFixture()
+
+	highest := fixture.clock.Now().UnixMilli() + 5000
+
+	fixture.messages.Stored[highest] = domain.Message{ID: highest, SentAt: fixture.clock.Now(), Text: "before the restart"}
+
+	fresh := NewMessageStore(fixture.hub, fixture.scheduler, fixture.clock, fixture.messages)
+
+	if err := fresh.Seed(context.Background()); err != nil {
+		t.Fatalf("Seed: %v", err)
+	}
+
+	result, err := NewSendMessageHandler(fresh).Handle(context.Background(), SendMessageCommand{Text: "after the restart"})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if result.ID <= highest {
+		t.Errorf("the identifier = %d, want it above the table's highest %d", result.ID, highest)
 	}
 }
 

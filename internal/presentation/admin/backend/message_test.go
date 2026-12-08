@@ -165,6 +165,9 @@ func TestASendWithAFutureOpeningIsHeldUntilItsWindowOpens(t *testing.T) {
 		t.Errorf("the held send left %d scheduled deliveries, want its opening scheduled", pending)
 	}
 
+	// The timer fires when the wall clock reaches the opening, and the delivery reads the table
+	// against that same clock — the test moves both to the moment the fire stands at.
+	fixture.clock.At = time.Date(2026, 5, 11, 10, 0, 0, 0, time.UTC)
 	fixture.scheduler.RunDue(time.Hour)
 
 	if delivered := fixture.hub.DeliveredMessages["listener-1"]; len(delivered) != 1 {

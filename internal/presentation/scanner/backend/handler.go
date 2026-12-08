@@ -296,7 +296,7 @@ func (handler *Handler) pullMessage(ctx context.Context, clientID string, frame 
 
 	handler.hub.Send(clientID, Message{
 		Command: CommandMessage,
-		Payload: dto.MessagePayload{ID: message.ID, Text: message.Text},
+		Payload: dto.NewMessagePayload(message),
 		Flag:    frame.Flag,
 	})
 

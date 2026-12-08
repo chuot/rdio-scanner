@@ -326,3 +326,21 @@ type DelayedCallRepository interface {
 	// ClearDelayed drops every waiting call.
 	ClearDelayed(ctx context.Context) error
 }
+
+// MessageRepository stores the operator's messages, one row per send: the delivery side of
+// the message store writes every send through it and reads the table fresh on every
+// delivery, so a deleted message is never pushed and never pulled again.
+type MessageRepository interface {
+	// SaveMessage writes one message.
+	SaveMessage(ctx context.Context, message domain.Message) error
+
+	// AllMessages reads every message the server holds, newest send first.
+	AllMessages(ctx context.Context) ([]domain.Message, error)
+
+	// DeleteMessage removes one message for good and reports whether a row went.
+	DeleteMessage(ctx context.Context, id int64) (bool, error)
+
+	// HighestMessageID reads the largest identifier the table holds, or zero with no
+	// rows, so the identifier guard survives a restart.
+	HighestMessageID(ctx context.Context) (int64, error)
+}

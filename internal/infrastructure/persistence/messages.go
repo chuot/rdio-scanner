@@ -20,6 +20,7 @@ import (
 	"database/sql"
 	"time"
 
+	"rdio-scanner/internal/application/ports"
 	"rdio-scanner/internal/domain"
 )
 
@@ -92,28 +93,30 @@ func NewMessages(db *sql.DB, dialect Dialect) *Messages {
 	return &Messages{store: newStore(db, dialect)}
 }
 
-// Add writes one message. The identifier comes from the clock and is stored as it is: the
+var _ ports.MessageRepository = (*Messages)(nil)
+
+// SaveMessage writes one message. The identifier comes from the clock and is stored as it is: the
 // table never assigns identifiers, so a deleted row's identifier can never be inherited.
-func (messages *Messages) Add(ctx context.Context, message domain.Message) error {
+func (messages *Messages) SaveMessage(ctx context.Context, message domain.Message) error {
 	const query = `INSERT INTO "messages" ("messageId", "sentAt", "text", "notBefore", "notAfter") VALUES (?, ?, ?, ?, ?)`
 
 	if _, err := messages.store.exec(ctx, query, message.ID, millisOf(message.SentAt), message.Text,
 		boundMillis(message.NotBefore), boundMillis(message.NotAfter)); err != nil {
-		return statementError("messages", "add", err, query)
+		return statementError("messages", "save", err, query)
 	}
 
 	return nil
 }
 
-// List reads every message the server holds, newest send first: the operator's list is the
+// AllMessages reads every message the server holds, newest send first: the operator's list is the
 // record of what has been sent, most recent at the top, upcoming and past alike — the groups
 // are the reader's to derive from the window instants.
-func (messages *Messages) List(ctx context.Context) ([]domain.Message, error) {
+func (messages *Messages) AllMessages(ctx context.Context) ([]domain.Message, error) {
 	const query = `SELECT "messageId", "sentAt", "text", "notBefore", "notAfter" FROM "messages" ORDER BY "sentAt" DESC, "messageId" DESC`
 
 	rows, err := messages.store.query(ctx, query)
 	if err != nil {
-		return nil, statementError("messages", "list", err, query)
+		return nil, statementError("messages", "all", err, query)
 	}
 
 	defer rows.Close()
@@ -130,7 +133,7 @@ func (messages *Messages) List(ctx context.Context) ([]domain.Message, error) {
 		)
 
 		if err := rows.Scan(&id, &sentAt, &text, &notBefore, &notAfter); err != nil {
-			return nil, operationError("messages", "list", err)
+			return nil, operationError("messages", "all", err)
 		}
 
 		listed = append(listed, domain.Message{
@@ -143,7 +146,7 @@ func (messages *Messages) List(ctx context.Context) ([]domain.Message, error) {
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, operationError("messages", "list", err)
+		return nil, operationError("messages", "all", err)
 	}
 
 	return listed, nil
@@ -154,7 +157,7 @@ func (messages *Messages) List(ctx context.Context) ([]domain.Message, error) {
 // message already on a listener's screen stays there until that listener acknowledges it —
 // the delete stops future delivery, it does not yank a dialog out from under anyone reading
 // it. The answer says whether a row was removed; deleting what is not there removes nothing.
-func (messages *Messages) Delete(ctx context.Context, id int64) (bool, error) {
+func (messages *Messages) DeleteMessage(ctx context.Context, id int64) (bool, error) {
 	const query = `DELETE FROM "messages" WHERE "messageId" = ?`
 
 	result, err := messages.store.exec(ctx, query, id)
@@ -170,16 +173,16 @@ func (messages *Messages) Delete(ctx context.Context, id int64) (bool, error) {
 	return removed > 0, nil
 }
 
-// HighestID reads the largest identifier the table holds, or zero with no rows: the message
+// HighestMessageID reads the largest identifier the table holds, or zero with no rows: the message
 // store seeds its identifier guard from this at startup, so the clock's guarantee holds
 // across a restart the way it holds within a run.
-func (messages *Messages) HighestID(ctx context.Context) (int64, error) {
+func (messages *Messages) HighestMessageID(ctx context.Context) (int64, error) {
 	const query = `SELECT COALESCE(MAX("messageId"), 0) FROM "messages"`
 
 	var highest int64
 
 	if err := messages.store.queryRow(ctx, query).Scan(&highest); err != nil {
-		return 0, operationError("messages", "highestID", err)
+		return 0, operationError("messages", "highest", err)
 	}
 
 	return highest, nil

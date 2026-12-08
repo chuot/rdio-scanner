@@ -151,7 +151,7 @@ func newAdminFixture() *adminFixture {
 func (fixture *adminFixture) buildRoutes() http.Handler {
 	mux := http.NewServeMux()
 
-	messages := application.NewMessageStore(fixture.hub, fixture.scheduler, fixture.clock)
+	messages := application.NewMessageStore(fixture.hub, fixture.scheduler, fixture.clock, fakes.NewMessages())
 
 	NewAdmin(AdminDeps{
 		AddUser: application.NewAddAccessUserHandler(application.AccessUserPorts{
