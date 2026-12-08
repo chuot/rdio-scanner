@@ -460,41 +460,26 @@ test('the log health card names the parts of the server that wrote the log', () 
   el.disconnectedCallback();
 });
 
-// the reading saves nothing: the dashboard's one form is the operator's message,
-// and every control that edits something belongs to it
-test('the only form on the dashboard is the message', () => {
+// the reading saves nothing: the message left the dashboard for its own section,
+// so the dashboard carries no form and no control that edits anything
+test('the dashboard carries no form and no editing control', () => {
   const el = openDashboard();
 
-  const forms = findAll(el, (node) => node.tag === 'form');
+  // the cleanup runs even while this test is red: a dashboard left connected
+  // keeps reading under the test that follows
+  try {
+    const forms = findAll(el, (node) => node.tag === 'form');
 
-  assert.equal(forms.length, 1, `the dashboard carries ${forms.length} form(s), want the message and nothing else`);
+    assert.equal(forms.length, 0, `the dashboard carries ${forms.length} form(s), want none: the message has its own section`);
 
-  const message = forms[0];
+    const editing = findAll(el, (node) => ['input', 'select', 'textarea'].includes(node.tag));
 
-  assert.ok(message.classList?.contains('rdio-message-form'), 'the one form on the dashboard is not the message');
+    assert.equal(editing.length, 0, `the dashboard carries ${editing.length} editing control(s), want none`);
 
-  const editing = findAll(el, (node) => ['input', 'select', 'textarea'].includes(node.tag));
-
-  for (const control of editing) {
-    let node = control;
-    let inside = false;
-
-    while (node) {
-      if (node === message) {
-        inside = true;
-
-        break;
-      }
-
-      node = node.parent;
-    }
-
-    assert.ok(inside, 'a control that edits something sits outside the message form');
+    assert.equal(findAll(el, (node) => node.classList?.contains('rdio-admin-save-bar')).length, 0, 'the dashboard carries a save bar');
+  } finally {
+    el.disconnectedCallback();
   }
-
-  assert.equal(findAll(el, (node) => node.classList?.contains('rdio-admin-save-bar')).length, 0, 'the dashboard carries a save bar');
-
-  el.disconnectedCallback();
 });
 
 // on a refused read the held numbers are not shown beside it

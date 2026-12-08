@@ -1,67 +1,17 @@
-// the dashboard's message card: the text, the optional window, and the one send that
-// posts them. The card says what the server answered — the send confirmed, or the
-// send refused — and a refusal leaves the text standing for the correction.
+// the message section: the text, the optional window, and the one send that
+// posts them. The section says what the server answered — the send confirmed, or
+// the send refused — and a refusal leaves the text standing for the correction.
 
 import './dom-shim.js';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getAdminContext } from '../application/admin-context.js';
-import { STATUS_REFRESH_DELAY } from '../domain/dashboard-status.js';
-
 import '../../../common/frontend/presentation/ui/primitives.js';
 
-import '../presentation/admin/rdio-admin-dashboard.js';
+import '../presentation/admin/rdio-admin-message.js';
 
 import { findAll } from './dom-shim.js';
-import { holdRefreshInterval } from './refresh-clock.js';
-
-// the section's own refresh schedule is held so it cannot poll under the test
-holdRefreshInterval(STATUS_REFRESH_DELAY);
-
-const STATUS = {
-  server: {
-    version: '8.0.0',
-    docker: false,
-    startedAt: '2026-10-17T06:31:03Z',
-    now: '2026-10-17T08:45:11Z',
-    uptimeSeconds: 8048,
-    baseDir: '/data/rdio',
-    databaseBytes: 4831838208,
-    databaseKnown: true,
-  },
-  live: { listeners: 3, administratorSessions: 1, dirwatchersRunning: 2, heldCalls: 2, audioConversion: true, audioProbe: true },
-  activity: {
-    windowStart: '2026-10-16T08:00:00Z',
-    windowEnd: '2026-10-17T08:00:00Z',
-    callsToday: 214,
-    callsLastHour: 37,
-    lastCallAt: '2026-10-17T08:44:02Z',
-    hours: Array.from({ length: 24 }, (_, index) => ({
-      start: new Date(Date.parse('2026-10-16T08:00:00Z') + index * 3600000).toISOString(),
-      count: index === 21 ? 9 : index === 23 ? 37 : 0,
-    })),
-    busiest: [],
-    recent: [],
-  },
-  logs: {
-    windowStart: '2026-10-16T08:45:11Z',
-    errors: 3,
-    warnings: 11,
-    sources: [],
-  },
-};
-
-const CONFIG = {
-  access: [],
-  apikeys: [],
-  dirwatch: [],
-  downstreams: [],
-  groups: [],
-  options: {},
-  systems: [],
-};
 
 // every request the page makes, and the answer the message endpoint gives
 const calls = [];
@@ -102,7 +52,7 @@ globalThis.fetch = async (url, options) => {
     status: 200,
     ok: true,
     async json() {
-      return structuredClone(STATUS);
+      return {};
     },
   };
 };
@@ -111,17 +61,8 @@ globalThis.fetch = async (url, options) => {
 // so one turn of the clock is the whole chain
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function openDashboard() {
-  const context = getAdminContext();
-
-  context.store.setState({
-    auth: { authenticated: true, docker: false, passwordNeedChange: false },
-    config: structuredClone(CONFIG),
-    todos: [],
-    status: { snapshot: structuredClone(STATUS), failed: false, fetchedAt: STATUS.server.now },
-  });
-
-  const el = new (customElements.get('rdio-admin-dashboard'))();
+function openMessage() {
+  const el = new (customElements.get('rdio-admin-message'))();
 
   el.connectedCallback();
 
@@ -151,12 +92,12 @@ function snackbar() {
   return document.querySelector('rdio-snackbar')?.textContent ?? '';
 }
 
-test('the card offers the text, the window, and one send action, each named', () => {
-  const el = openDashboard();
+test('the section offers the text, the window, and one send action, each named', () => {
+  const el = openMessage();
 
   const form = messageForm(el);
 
-  assert.ok(form, 'the dashboard carries no message form');
+  assert.ok(form, 'the message section carries no message form');
 
   assert.ok(field(el, 'textarea[name="text"]'), 'the message form carries no text field');
 
@@ -184,7 +125,7 @@ test('the card offers the text, the window, and one send action, each named', ()
 test('sending posts the text and says the message was sent', async () => {
   calls.length = 0;
 
-  const el = openDashboard();
+  const el = openMessage();
 
   field(el, 'textarea[name="text"]').value = 'Bridge closed for repairs tonight';
 
@@ -205,7 +146,7 @@ test('sending posts the text and says the message was sent', async () => {
 test('a window the operator set travels as the UTC instants the fields name', async () => {
   calls.length = 0;
 
-  const el = openDashboard();
+  const el = openMessage();
 
   field(el, 'textarea[name="text"]').value = 'Nightly maintenance';
   field(el, 'input[name="notBefore"]').value = '2026-12-08T20:30';
@@ -232,7 +173,7 @@ test('a refusal is said, and the text stays for the correction', async () => {
 
   messageReply = { status: 400, body: null };
 
-  const el = openDashboard();
+  const el = openMessage();
 
   field(el, 'textarea[name="text"]').value = 'Bridge closed for repairs tonight';
 
@@ -266,7 +207,7 @@ test('while a send is in flight the controls wait, and no second send goes', asy
     });
   });
 
-  const el = openDashboard();
+  const el = openMessage();
 
   field(el, 'textarea[name="text"]').value = 'Bridge closed for repairs tonight';
 
