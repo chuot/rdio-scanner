@@ -49,6 +49,10 @@ const (
 	// CommandAccessCode asks for an access code, reports a refused one, and unlocks a good one.
 	CommandAccessCode = "PIN"
 
+	// CommandMessage carries the operator's message to listeners: a pull asks with the last
+	// identifier acknowledged, a push carries the message itself.
+	CommandMessage = "MSG"
+
 	// CommandPushId is for the mobile applications and is never sent to a web client.
 	CommandPushID = "PID"
 

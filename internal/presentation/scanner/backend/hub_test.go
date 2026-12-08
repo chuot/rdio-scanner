@@ -284,6 +284,55 @@ func TestACallReachesEveryListenerWhenTheServerRequiresNoAccessCode(t *testing.T
 	}
 }
 
+// A message reaches every listener on a server that requires nothing, carrying the identifier and
+// the text exactly as the server was given them.
+func TestAMessageReachesEveryListenerWhenTheServerRequiresNoAccessCode(t *testing.T) {
+	f := newFixture(t, openSettings)
+
+	f.register(t, f.id)
+
+	f.hub.BroadcastMessage(domain.Message{ID: 1733659200123, Text: "Maintenance tonight"})
+
+	frame := f.expectFrame(t, f.id)
+
+	if frame.Command != CommandMessage {
+		t.Errorf("a listener received %v, want the message", frame.Command)
+	}
+
+	payload, ok := frame.Payload.(map[string]any)
+	if !ok || payload["id"] != float64(1733659200123) || payload["text"] != "Maintenance tonight" {
+		t.Errorf("the message frame carries %v, want the identifier and the text", frame.Payload)
+	}
+}
+
+// On a server that requires an access code, a session holding no access is not told the message.
+func TestAMessageIsRefusedToSessionsHoldingNoAccessOnARestrictedServer(t *testing.T) {
+	f := newFixture(t, restrictedSettings)
+
+	f.register(t, f.id)
+
+	f.hub.BroadcastMessage(domain.Message{ID: 1733659200123, Text: "Maintenance tonight"})
+
+	if !f.quiet(t, f.id, 200*time.Millisecond) {
+		t.Errorf("a session holding no access was sent the message")
+	}
+}
+
+// On a server that requires an access code, a session holding an access is told the message:
+// holding an access is the whole test, for a message has no scope to match.
+func TestAMessageReachesSessionsHoldingAnAccessOnARestrictedServer(t *testing.T) {
+	f := newFixture(t, restrictedSettings)
+
+	f.hub.GrantAccess(f.id, domain.Access{ID: 1, Code: "one", Ident: "One"})
+	f.register(t, f.id)
+
+	f.hub.BroadcastMessage(domain.Message{ID: 1733659200123, Text: "Maintenance tonight"})
+
+	if frame := f.expectFrame(t, f.id); frame.Command != CommandMessage {
+		t.Errorf("a session holding an access received %v, want the message", frame.Command)
+	}
+}
+
 // A live-watch selection is stored on the session and answered with whether anything is now switched
 // on, which is the only thing the listener is told back.
 func TestALiveWatchSelectionIsAnsweredWithWhetherAnythingIsOn(t *testing.T) {

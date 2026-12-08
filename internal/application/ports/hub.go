@@ -41,6 +41,11 @@ type Hub interface {
 	// that listener is allowed to see.
 	BroadcastConfig(cfg ConfigSnapshot)
 
+	// BroadcastMessage delivers the operator's message to every listener the message is
+	// allowed to reach: every session on an open server, and only the sessions holding an
+	// access on a restricted one. A message has no scope to match.
+	BroadcastMessage(message domain.Message)
+
 	// SetLivefeed replaces one listener's live-watch selection.
 	SetLivefeed(clientID string, livefeed domain.Livefeed)
 

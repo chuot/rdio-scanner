@@ -40,6 +40,9 @@ type Hub struct {
 	// BroadcastConfigs records the configurations sent to every session.
 	BroadcastConfigs []ports.ConfigSnapshot
 
+	// DeliveredMessages records the messages each session received.
+	DeliveredMessages map[string][]domain.Message
+
 	// Livefeeds records the live-watch selection each session holds.
 	Livefeeds map[string]domain.Livefeed
 
@@ -104,15 +107,16 @@ var _ ports.Hub = (*Hub)(nil)
 // NewHub returns a hub with no sessions open.
 func NewHub() *Hub {
 	return &Hub{
-		DeliveredCalls:   map[string][]domain.Call{},
-		DeliveredConfigs: map[string][]ports.ConfigSnapshot{},
-		Livefeeds:        map[string]domain.Livefeed{},
-		LivefeedAcks:     map[string][]bool{},
-		Versions:         map[string][]string{},
-		accesses:         map[string]domain.Access{},
-		attempts:         map[string]uint{},
-		addressAttempts:  map[string]*fakesAddressAttempt{},
-		remoteAddrs:      map[string]string{},
+		DeliveredCalls:    map[string][]domain.Call{},
+		DeliveredConfigs:  map[string][]ports.ConfigSnapshot{},
+		DeliveredMessages: map[string][]domain.Message{},
+		Livefeeds:         map[string]domain.Livefeed{},
+		LivefeedAcks:      map[string][]bool{},
+		Versions:          map[string][]string{},
+		accesses:          map[string]domain.Access{},
+		attempts:          map[string]uint{},
+		addressAttempts:   map[string]*fakesAddressAttempt{},
+		remoteAddrs:       map[string]string{},
 	}
 }
 
@@ -156,6 +160,20 @@ func (hub *Hub) BroadcastConfig(cfg ports.ConfigSnapshot) {
 
 	for clientID := range hub.remoteAddrs {
 		hub.DeliveredConfigs[clientID] = append(hub.DeliveredConfigs[clientID], cfg)
+	}
+}
+
+// BroadcastMessage delivers a message to every session whose access lets it be seen: every
+// session on an open server, and only the sessions holding an access on a restricted one.
+func (hub *Hub) BroadcastMessage(message domain.Message) {
+	for clientID := range hub.remoteAddrs {
+		if hub.Restricted {
+			if _, ok := hub.accesses[clientID]; !ok {
+				continue
+			}
+		}
+
+		hub.DeliveredMessages[clientID] = append(hub.DeliveredMessages[clientID], message)
 	}
 }
 
