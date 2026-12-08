@@ -358,6 +358,15 @@ rdio-form-field textarea {
   box-sizing: border-box;
 }
 
+/* The picker's own glyph rides the browser's ink — dark on a light page — and disappears on the
+   field's dark fill. Inverted, it is the light the field's other ink already is; the declaration
+   sits on the inputs themselves, so every date field in both apps is answered by it. Browsers
+   without the pseudo-element draw no indicator and read the declaration as nothing. */
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
 /* The field's own line, in the state the keyboard is standing on it: the accent border is the
    field's indicator, and the outline above it is the ring the keyboard sees. The border is the
    field's resting indicator, so it is the same measurement — 1px of the field's own line, against
