@@ -2838,4 +2838,10 @@ func TestTheGuideSaysWhatTheMessageSectionCarries(t *testing.T) {
 			t.Errorf("the guide's administration chapter still places the send on the Dashboard with %q, but the message has its own section", stale)
 		}
 	}
+
+	// A clone copies the row's text alone: the window fields stand empty, so a duplicated
+	// message never carries a window the new send did not ask for.
+	if strings.Contains(text, "text and window") {
+		t.Error("the guide's administration chapter still says the clone fills the form with the row's text and window, but a clone copies the text alone")
+	}
 }
