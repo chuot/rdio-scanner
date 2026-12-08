@@ -571,7 +571,7 @@ func TestTheVersionEightEntrySaysWhatTheKeyReaches(t *testing.T) {
 }
 
 // The message is a listening-page change at both ends, and the entry says so on one line: the
-// card the administrator writes, the dialog the listener answers, and the two facts an operator
+// section the administrator writes, the dialog the listener answers, and the two facts an operator
 // needs before sending — the server holds one message in memory only, and a device that answered
 // does not see it again.
 func TestTheVersionEightEntrySaysTheMessageWaitsUntilTheListenerAnswers(t *testing.T) {
@@ -593,7 +593,7 @@ func TestTheVersionEightEntrySaysTheMessageWaitsUntilTheListenerAnswers(t *testi
 		found++
 
 		for _, phrase := range []string{
-			"card on the dashboard",
+			"message section",
 			"in memory only",
 			"restart clears it",
 			"replaces the first",

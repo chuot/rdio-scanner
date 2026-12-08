@@ -1497,8 +1497,8 @@ bcrypt_cost = 12</code></pre>
   <h3>The navigation</h3>
 
   <p>
-    The section list runs in the order of a working deployment: Dashboard first, then Systems with the
-    Sites, Talkgroups, and Units filed under it, then Groups and Tags, then Dirwatch and Downstreams,
+    The section list runs in the order of a working deployment: Dashboard first, then Message,
+    then Systems with the Sites, Talkgroups, and Units filed under it, then Groups and Tags, then Dirwatch and Downstreams,
     then Access, then Options, then Logs, then Tools, then OpenAPI, and the MCP Server section last:
     OpenAPI is reference rather than configuration, and the MCP Server section governs the surface an
     assistant reaches. Sections answering one question are placed side by side, so the neighbour
@@ -1511,7 +1511,8 @@ bcrypt_cost = 12</code></pre>
     <caption>The sections, and what each one configures</caption>
     <thead><tr><th scope="col">Section</th><th scope="col">What it carries</th><th scope="col">Chapter</th></tr></thead>
     <tbody>
-      <tr><td>Dashboard</td><td>What the server is doing right now: how long it has been up, the listener connections it is holding, the directory watchers it started, the calls it recorded in the last 24 hours and the talkgroups busiest among them, and the errors and warnings its own log holds. A card beneath the readings sends a message to every listener's screen. It is the section you land on after signing in.</td><td><a href="#ch-08-administration-interface">8</a></td></tr>
+      <tr><td>Dashboard</td><td>What the server is doing right now: how long it has been up, the listener connections it is holding, the directory watchers it started, the calls it recorded in the last 24 hours and the talkgroups busiest among them, and the errors and warnings its own log holds. It is the section you land on after signing in.</td><td><a href="#ch-08-administration-interface">8</a></td></tr>
+      <tr><td>Message</td><td>The words an operator sends to every listener's screen: the text, an optional window that delays when it shows and ends when it stops, and the send itself. The server holds one message at a time, in memory only.</td><td><a href="#ch-08-administration-interface">8</a></td></tr>
       <tr><td>Systems</td><td>The systems: each row's own fields, and the system's list of blacklisted talkgroup references.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
       <tr><td>Sites</td><td>The sites of the system you have selected.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
       <tr><td>Talkgroups</td><td>The talkgroups of the system you have selected.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
@@ -1546,12 +1547,15 @@ bcrypt_cost = 12</code></pre>
     figures instead of leaving stale ones on screen and states the problem in text.
   </p>
 
+  <h3>Message</h3>
+
   <p>
-    Beneath the reading cards sits the section's one write: the message card. Its <strong>Message</strong>
-    field holds the words for every listener's screen, and <strong>Send</strong> posts them. The two
-    optional fields, <strong>Show from</strong> and <strong>Show until</strong>, give the message a
-    window: the server withholds it until the first moment and stops delivering it after the second,
-    and a listener who connects after the window has closed never sees it. A send the server takes
+    The Message section, directly below Dashboard in the navigation, carries the administration
+    interface's one write to the listeners. Its <strong>Message</strong> field holds the words for
+    every listener's screen, and <strong>Send</strong> posts them. The two optional fields,
+    <strong>Show from</strong> and <strong>Show until</strong>, give the message a window: the
+    server withholds it until the first moment and stops delivering it after the second, and a
+    listener who connects after the window has closed never sees it. A send the server takes
     answers with <em>Message sent to listeners</em> and clears the fields; a refused one — empty text,
     or a window that runs backwards or has already closed — answers with <em>The message was
     refused</em>, and the text stands for the correction.
