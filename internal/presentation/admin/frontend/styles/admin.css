@@ -1520,6 +1520,17 @@ rdio-admin .rdio-message-row > .row.top {
   border-bottom: none;
 }
 
+/* The two actions ride the row's right side as one group with the row's own gap between
+   them, so a wide row's leftover space — which the row spreads between its groups — never
+   lands between the clone and the delete. */
+
+rdio-admin .rdio-message-row > .row.top > .row-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--rdio-space-2);
+}
+
 rdio-admin .rdio-message-row .message-text {
   flex: 1 1 240px;
   overflow-wrap: anywhere;

@@ -14,8 +14,6 @@ import { fileURLToPath } from 'node:url';
 
 import '../../../common/frontend/presentation/ui/primitives.js';
 
-import { toLocalInputValue } from '../../../common/frontend/presentation/display-format.js';
-
 import '../presentation/admin/rdio-admin-message.js';
 
 import { findAll } from './dom-shim.js';
@@ -376,6 +374,37 @@ test('each row carries clone and delete as the icon buttons the other sections u
   listReply = { status: 200, body: { messages: [] } };
 });
 
+// The clone and delete buttons ride the row's right side as one group with the standard
+// padding between them — a wide row's leftover space must never spread the two apart.
+test('the row keeps its two buttons together at its right side', async () => {
+  listReply = { status: 200, body: listOfMessages() };
+
+  const el = openMessage();
+
+  await settle();
+
+  for (const messageId of ['1', '2', '3', '4', '5']) {
+    const held = row(el, messageId);
+    const top = findAll(held, (node) => node.classList?.contains('row') && node.classList?.contains('top'))[0];
+    const buttons = iconButtons(held);
+
+    // both buttons share one parent, and that parent is the row's last group: nothing the
+    // row lays out can land between the two buttons
+    const group = buttons[0].parent;
+
+    assert.ok(group && group !== top, `row ${messageId} does not group its two buttons in one element`);
+    assert.equal(group.parent, top, `row ${messageId} does not carry its button group on the row itself`);
+    assert.equal(top.children.at(-1), group, `row ${messageId} does not keep its button group at the row's right side`);
+    assert.deepEqual(
+      group.children,
+      buttons,
+      `row ${messageId} carries more than its two buttons in the group`,
+    );
+  }
+
+  listReply = { status: 200, body: { messages: [] } };
+});
+
 test('the section says so when the server holds no messages', async () => {
   calls.length = 0;
   listReply = { status: 200, body: { messages: [] } };
@@ -411,7 +440,9 @@ test('a send joins the list once the server answers', async () => {
   listReply = { status: 200, body: { messages: [] } };
 });
 
-test("clone prefills the form with the message's text and window", async () => {
+// Duplicating an old message copies its text only — the window fields stay empty, so a
+// clone never carries a window the new send did not ask for.
+test('clone copies the text and leaves the window fields empty', async () => {
   listReply = { status: 200, body: listOfMessages() };
 
   const el = openMessage();
@@ -420,9 +451,9 @@ test("clone prefills the form with the message's text and window", async () => {
 
   press(button(row(el, 5), 'Clone message'));
 
-  assert.equal(field(el, 'textarea[name="text"]').value, 'window opened', 'clone did not prefill the text');
-  assert.equal(field(el, 'input[name="notBefore"]').value, toLocalInputValue(listReply.body.messages[2].notBefore), 'clone did not prefill the show-from instant');
-  assert.equal(field(el, 'input[name="notAfter"]').value, toLocalInputValue(listReply.body.messages[2].notAfter), 'clone did not prefill the show-until instant');
+  assert.equal(field(el, 'textarea[name="text"]').value, 'window opened', 'clone did not copy the text');
+  assert.equal(field(el, 'input[name="notBefore"]').value, '', 'clone copied the show-from instant');
+  assert.equal(field(el, 'input[name="notAfter"]').value, '', 'clone copied the show-until instant');
 
   listReply = { status: 200, body: { messages: [] } };
 });

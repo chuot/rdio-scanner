@@ -169,9 +169,14 @@ class RdioAdminMessage extends HTMLElement {
       top.append(when);
     }
 
-    // The two actions ride the row as the icon buttons the other sections carry —
-    // the api keys' copy and the tools' delete — each naming its action for a
-    // screen reader, the icon itself hidden from it.
+    // The two actions ride the row's right side as one group — the icon buttons the other
+    // sections carry, the api keys' copy and the tools' delete — each naming its action for
+    // a screen reader, the icon itself hidden from it. The group keeps the row's leftover
+    // space out from between the two buttons: a wide row spreads its groups, never its group.
+    const actions = document.createElement('div');
+
+    actions.className = 'row-actions';
+
     const clone = document.createElement('button');
 
     clone.type = 'button';
@@ -188,19 +193,21 @@ class RdioAdminMessage extends HTMLElement {
     remove.innerHTML = '<i class="material-icons" aria-hidden="true">delete</i>';
     remove.addEventListener('click', () => this.removeMessage(message));
 
-    top.append(clone, remove);
+    actions.append(clone, remove);
+
+    top.append(actions);
     row.append(top);
 
     return row;
   }
 
-  // Clone fills the form with the message's text and window, so the operator sends
-  // the same thing again without reading it off the list. A message without a window
-  // leaves the window fields empty.
+  // Clone copies the message's text into the form, and only its text: a duplicated
+  // message must not inherit a window the new send did not ask for. Whatever the
+  // window fields held stands cleared.
   cloneMessage(message) {
     this.messageText.value = message.text ?? '';
-    this.notBefore.value = toLocalInputValue(message.notBefore);
-    this.notAfter.value = toLocalInputValue(message.notAfter);
+    this.notBefore.value = '';
+    this.notAfter.value = '';
 
     showSnackbar('Message copied to the form');
   }
