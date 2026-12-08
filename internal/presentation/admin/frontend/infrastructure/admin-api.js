@@ -119,11 +119,23 @@ export function createAdminApi({ fetchImpl = globalThis.fetch, storage, onUnauth
       return request('POST', '/password', { currentPassword, newPassword });
     },
 
+    // the messages the server holds for the listeners' screens: the list arrives
+    // newest send first, and the section groups it by window.
+    listMessages() {
+      return request('GET', '/message');
+    },
+
     // the operator's message to the listeners: the text and the window the page read
     // from its datetime fields. The server answers the identifier it assigned, and
     // refuses a text or a window that cannot carry a message.
     sendMessage(message) {
       return request('POST', '/message', message);
+    },
+
+    // removes a message the server holds. The delete is total: a message already on
+    // a listener's screen stays there until that listener answers OK.
+    deleteMessage(messageId) {
+      return request('DELETE', `/message/${messageId}`);
     },
   };
 

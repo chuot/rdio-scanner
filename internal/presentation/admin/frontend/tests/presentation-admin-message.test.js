@@ -1,13 +1,20 @@
 // the message section: the text, the optional window, and the one send that
 // posts them. The section says what the server answered — the send confirmed, or
 // the send refused — and a refusal leaves the text standing for the correction.
+// The section also lists what the server holds: upcoming and past, each row
+// carrying clone and delete.
 
 import './dom-shim.js';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import '../../../common/frontend/presentation/ui/primitives.js';
+
+import { toLocalInputValue } from '../../../common/frontend/presentation/display-format.js';
 
 import '../presentation/admin/rdio-admin-message.js';
 
@@ -18,8 +25,23 @@ const calls = [];
 
 let messageReply = { status: 200, body: { id: 7 } };
 
+// the list the endpoint answers, and the delete's answer
+let listReply = { status: 200, body: { messages: [] } };
+let deleteReply = { status: 200, body: {} };
+
 // a send the test holds open, to watch the controls wait for it
 let gate = null;
+
+// a delete the test holds open, to watch the row wait for the server
+let deleteGate = null;
+
+const reply = (answer) => ({
+  status: answer.status,
+  ok: answer.status >= 200 && answer.status < 300,
+  async json() {
+    return answer.body;
+  },
+});
 
 globalThis.fetch = async (url, options) => {
   const call = {
@@ -31,6 +53,8 @@ globalThis.fetch = async (url, options) => {
   calls.push(call);
 
   if (url === '/api/admin/message') {
+    if (options?.method === 'GET') return reply(listReply);
+
     if (gate) {
       const held = gate;
 
@@ -39,13 +63,19 @@ globalThis.fetch = async (url, options) => {
       return held;
     }
 
-    return {
-      status: messageReply.status,
-      ok: messageReply.status >= 200 && messageReply.status < 300,
-      async json() {
-        return messageReply.body;
-      },
-    };
+    return reply(messageReply);
+  }
+
+  if (/^\/api\/admin\/message\/\d+$/.test(url)) {
+    if (deleteGate) {
+      const held = deleteGate;
+
+      deleteGate = null;
+
+      return held;
+    }
+
+    return reply(deleteReply);
   }
 
   return {
@@ -85,7 +115,61 @@ function submit(el) {
 }
 
 function messageCalls() {
-  return calls.filter((call) => call.url === '/api/admin/message');
+  return calls.filter((call) => call.url === '/api/admin/message' && call.method === 'POST');
+}
+
+function listCalls() {
+  return calls.filter((call) => call.url === '/api/admin/message' && call.method === 'GET');
+}
+
+function deleteCalls() {
+  return calls.filter((call) => /^\/api\/admin\/message\/\d+$/.test(call.url));
+}
+
+// The server's list as the readings hand it: two immediates, one sent newest and
+// one older; two scheduled that open soonest and later; and one scheduled whose
+// window opened already. The instants sit hours from now, either side, so the
+// groupings hold whenever the suite runs, and the list arrives the way the server
+// sends it — newest send first, upcoming and past alike.
+const HOUR = 3600 * 1000;
+
+function listOfMessages() {
+  const now = Date.now();
+
+  return {
+    messages: [
+      { id: 2, text: 'soon', sentAt: new Date(now - HOUR).toISOString(), notBefore: new Date(now + HOUR).toISOString() },
+      { id: 3, text: 'past newest', sentAt: new Date(now - 2 * HOUR).toISOString() },
+      { id: 5, text: 'window opened', sentAt: new Date(now - 3 * HOUR).toISOString(), notBefore: new Date(now - HOUR).toISOString(), notAfter: new Date(now + HOUR).toISOString() },
+      { id: 4, text: 'later', sentAt: new Date(now - 4 * HOUR).toISOString(), notBefore: new Date(now + 2 * HOUR).toISOString() },
+      { id: 1, text: 'past oldest', sentAt: new Date(now - 5 * HOUR).toISOString() },
+    ],
+  };
+}
+
+// one group of the list: upcoming for the messages whose window has not opened,
+// past for every other
+function group(el, name) {
+  return findAll(el, (node) => node.classList?.contains('message-group') && node.dataset.group === name)[0] ?? null;
+}
+
+// the rows one group holds, in the order the group shows them
+function rowIds(el, name) {
+  const held = group(el, name);
+
+  return held ? findAll(held, (node) => node.classList?.contains('rdio-message-row')).map((node) => node.dataset.messageId) : [];
+}
+
+function row(el, messageId) {
+  return findAll(el, (node) => node.classList?.contains('rdio-message-row') && node.dataset.messageId === String(messageId))[0] ?? null;
+}
+
+function button(held, label) {
+  return findAll(held, (node) => node.tag === 'button' && node.textContent.trim() === label)[0] ?? null;
+}
+
+function press(node) {
+  node.dispatchEvent({ type: 'click' });
 }
 
 function snackbar() {
@@ -228,4 +312,203 @@ test('while a send is in flight the controls wait, and no second send goes', asy
 
   assert.equal(send.disabled, false, 'the controls did not come back after the send answered');
   assert.equal(snackbar(), 'Message sent to listeners', 'the held send was not confirmed when it answered');
+});
+
+test('the section lists the messages the server holds in upcoming and past groups', async () => {
+  listReply = { status: 200, body: listOfMessages() };
+
+  const el = openMessage();
+
+  await settle();
+
+  assert.deepEqual(rowIds(el, 'upcoming'), ['2', '4'], 'the upcoming group does not hold the scheduled messages soonest first');
+  assert.deepEqual(rowIds(el, 'past'), ['3', '5', '1'], 'the past group does not hold the other messages newest send first');
+
+  const upcoming = group(el, 'upcoming');
+  const past = group(el, 'past');
+
+  assert.ok(upcoming, 'the section lists no upcoming group');
+  assert.ok(past, 'the section lists no past group');
+
+  assert.ok(row(el, 2).textContent.includes('soon'), 'the upcoming row does not carry the message text');
+  assert.ok(!past.textContent.includes('soon'), 'the past group carries a message whose window has not opened');
+
+  listReply = { status: 200, body: { messages: [] } };
+});
+
+test('the section says so when the server holds no messages', async () => {
+  calls.length = 0;
+
+  const el = openMessage();
+
+  await settle();
+
+  assert.equal(listCalls().length, 1, `the section read the list ${listCalls().length} times, want once`);
+  assert.equal(group(el, 'upcoming'), null, 'an empty list drew an upcoming group');
+  assert.equal(group(el, 'past'), null, 'an empty list drew a past group');
+
+  assert.match(el.textContent, /no messages/i, 'the section does not say the server holds no messages');
+});
+
+test('a send joins the list once the server answers', async () => {
+  const el = openMessage();
+
+  await settle();
+
+  listReply = {
+    status: 200,
+    body: { messages: [{ id: 9, text: 'fresh', sentAt: new Date().toISOString() }] },
+  };
+
+  field(el, 'textarea[name="text"]').value = 'fresh';
+
+  submit(el);
+  await settle();
+
+  assert.deepEqual(rowIds(el, 'past'), ['9'], 'the sent message did not join the list');
+
+  listReply = { status: 200, body: { messages: [] } };
+});
+
+test("clone prefills the form with the message's text and window", async () => {
+  listReply = { status: 200, body: listOfMessages() };
+
+  const el = openMessage();
+
+  await settle();
+
+  press(button(row(el, 5), 'Clone'));
+
+  assert.equal(field(el, 'textarea[name="text"]').value, 'window opened', 'clone did not prefill the text');
+  assert.equal(field(el, 'input[name="notBefore"]').value, toLocalInputValue(listReply.body.messages[2].notBefore), 'clone did not prefill the show-from instant');
+  assert.equal(field(el, 'input[name="notAfter"]').value, toLocalInputValue(listReply.body.messages[2].notAfter), 'clone did not prefill the show-until instant');
+
+  listReply = { status: 200, body: { messages: [] } };
+});
+
+test('clone is confirmed through the snackbar', async () => {
+  listReply = { status: 200, body: listOfMessages() };
+
+  const el = openMessage();
+
+  await settle();
+
+  press(button(row(el, 1), 'Clone'));
+
+  assert.equal(snackbar(), 'Message copied to the form', 'clone was not confirmed');
+
+  listReply = { status: 200, body: { messages: [] } };
+});
+
+test('clone of a message without a window leaves the window fields empty', async () => {
+  listReply = { status: 200, body: listOfMessages() };
+
+  const el = openMessage();
+
+  await settle();
+
+  field(el, 'input[name="notBefore"]').value = '2026-12-08T20:30';
+  field(el, 'input[name="notAfter"]').value = '2026-12-09T02:00';
+
+  press(button(row(el, 3), 'Clone'));
+
+  assert.equal(field(el, 'input[name="notBefore"]').value, '', 'clone left a show-from the message does not have');
+  assert.equal(field(el, 'input[name="notAfter"]').value, '', 'clone left a show-until the message does not have');
+
+  listReply = { status: 200, body: { messages: [] } };
+});
+
+test('delete removes the row once the server has answered', async () => {
+  listReply = { status: 200, body: listOfMessages() };
+
+  const el = openMessage();
+
+  await settle();
+
+  let release;
+
+  deleteGate = new Promise((resolve) => {
+    release = () => resolve({
+      status: 200,
+      ok: true,
+      async json() {
+        return {};
+      },
+    });
+  });
+
+  press(button(row(el, 3), 'Delete'));
+  await settle();
+
+  assert.deepEqual(deleteCalls().map((call) => call.url), ['/api/admin/message/3'], 'the delete did not name the message the row carries');
+
+  assert.ok(row(el, 3), 'the row left before the server answered the delete');
+
+  release();
+  await settle();
+
+  assert.equal(row(el, 3) ?? null, null, 'the row stayed after the server answered the delete');
+  assert.equal(snackbar(), 'Message deleted', 'the delete was not confirmed');
+
+  listReply = { status: 200, body: { messages: [] } };
+});
+
+test('a refused delete leaves the row standing and says so', async () => {
+  listReply = { status: 200, body: listOfMessages() };
+
+  deleteReply = { status: 500, body: null };
+
+  const el = openMessage();
+
+  await settle();
+
+  press(button(row(el, 3), 'Delete'));
+  await settle();
+
+  assert.ok(row(el, 3), 'a refused delete removed the row');
+  assert.equal(snackbar(), 'The delete was refused', 'the refusal was not said');
+
+  deleteReply = { status: 200, body: {} };
+  listReply = { status: 200, body: { messages: [] } };
+});
+
+test('the two window fields sit side by side in one inline row', () => {
+  const el = openMessage();
+
+  const inline = findAll(messageForm(el), (node) => node.classList?.contains('field-inline'))[0];
+
+  assert.ok(inline, 'the window fields do not sit in an inline row');
+
+  const notBefore = inline.querySelector('input[name="notBefore"]');
+  const notAfter = inline.querySelector('input[name="notAfter"]');
+
+  assert.ok(notBefore, 'the inline row does not carry the show-from field');
+  assert.ok(notAfter, 'the inline row does not carry the show-until field');
+
+  // the sheet is read as written: the row's own rule declares the flex that seats them side by side
+  const stylesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles');
+  const adminCss = readFileSync(join(stylesDir, 'admin.css'), 'utf8');
+
+  assert.match(
+    adminCss,
+    /rdio-admin \.rdio-message-form \.field-inline\s*\{[^}]*display:\s*flex/,
+    "the stylesheet does not lay the message form's inline row out as a flex row",
+  );
+});
+
+test("the list's change is a subtle fade the reduced-motion preference answers", () => {
+  const stylesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles');
+  const adminCss = readFileSync(join(stylesDir, 'admin.css'), 'utf8');
+
+  assert.match(
+    adminCss,
+    /rdio-admin \.rdio-message-row\s*\{[^}]*animation:/,
+    'the list rows do not carry the subtle change the section shows when the list changes',
+  );
+
+  assert.match(
+    adminCss,
+    /prefers-reduced-motion[\s\S]*?\.rdio-message-row\s*\{[^}]*animation:\s*none/,
+    'the rows keep their animation under the reduced-motion preference',
+  );
 });
