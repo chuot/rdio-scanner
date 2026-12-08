@@ -2770,3 +2770,56 @@ func TestTheGuideSaysWhatAnUploadNamesItsRadiosAndChannelsUnder(t *testing.T) {
 		}
 	}
 }
+
+// dashboardMessageSource is the page the dashboard's message card ships in. The guide quotes
+// the card's fields and both of the answers a send gets, so a wording reworded on one side is
+// refused until the other side follows it.
+const dashboardMessageSource = "internal/presentation/admin/frontend/presentation/admin/rdio-admin-dashboard.js"
+
+// The message card is the dashboard's one write, and the guide says what it carries: the three
+// fields, the button that posts, the two answers a send gets, and what an operator needs before
+// sending — one message at a time, held in memory only, a restart clearing it. The chapter the
+// card lives in also stops calling the section the one that reads and never writes, and the
+// section table's row names the card beside the readings.
+func TestTheGuideSaysWhatTheDashboardMessageCardCarries(t *testing.T) {
+	body := guidePath(t)
+
+	text := words(chapterOf(t, body, "ch-08-administration-interface"))
+	source := repoFile(t, strings.Split(dashboardMessageSource, "/")...)
+
+	for _, want := range []string{
+		"Message",
+		"Show from",
+		"Show until",
+		"Send",
+		"Message sent to listeners",
+		"The message was refused",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the guide's administration chapter never says %q, which the dashboard's message card carries", want)
+		}
+
+		if !strings.Contains(source, want) {
+			t.Errorf("%s no longer carries %q, which the guide names as what the card says", dashboardMessageSource, want)
+		}
+	}
+
+	for _, claim := range []string{
+		"one message at a time",
+		"in memory only",
+		"replaces the first",
+		"restart",
+		"the audio keeps playing",
+		"does not come back on that device",
+	} {
+		if !strings.Contains(text, claim) {
+			t.Errorf("the guide's administration chapter never says %q, so the one message the server holds reads as a history it keeps", claim)
+		}
+	}
+
+	for _, stale := range []string{"reads and never writes", "only read-only section", "has no save control"} {
+		if strings.Contains(text, stale) {
+			t.Errorf("the guide's administration chapter still calls the Dashboard %q, but the message card is the section's write", stale)
+		}
+	}
+}

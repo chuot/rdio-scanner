@@ -881,3 +881,135 @@ func TestTheCallHistoryPathsPublishTheAdministratorKeyBesideTheSessionAndTheCode
 		}
 	}
 }
+
+// The message frame is the listener protocol's one command a client may meet without knowing:
+// the contract says so, and says the shape both halves carry — the pull the device asks with
+// once it holds a cursor, and the push the server makes when a window opens. A client author
+// reads these keys before writing a handler, so each names what it carries: the frame itself,
+// the cursor the pull acknowledges to, and the {id, text} both halves travel as.
+func TestTheContractNamesTheMessageFrameTheListenerProtocolCarries(t *testing.T) {
+	var contract struct {
+		Components struct {
+			Websockets struct {
+				Listener struct {
+					Commands map[string]struct {
+						Direction string `json:"direction"`
+						Pull      string `json:"pull"`
+						Push      string `json:"push"`
+						Additive  string `json:"additive"`
+					} `json:"commands"`
+				} `json:"listener"`
+			} `json:"x-websockets"`
+		} `json:"components"`
+	}
+
+	if err := json.Unmarshal([]byte(repoFile(t, "docs", "openapi.json")), &contract); err != nil {
+		t.Fatalf("reading the contract's listener protocol: %v", err)
+	}
+
+	command, ok := contract.Components.Websockets.Listener.Commands["MSG"]
+	if !ok {
+		t.Fatalf("the listener protocol names no MSG command, so an operator's message has no frame to travel on")
+	}
+
+	if command.Direction != "client → server, server → client" {
+		t.Errorf("the MSG command's direction reads %q; the frame travels both ways, the pull and the push", command.Direction)
+	}
+
+	for key, text := range map[string]string{"pull": command.Pull, "push": command.Push} {
+		if !strings.Contains(text, `["MSG"`) {
+			t.Errorf("the MSG command's %s never writes the frame it describes", key)
+		}
+	}
+
+	if !strings.Contains(command.Pull, "cursor") {
+		t.Errorf("the MSG command's pull never names the cursor, so a client cannot read what it asks with and what the server answers past")
+	}
+
+	if !strings.Contains(command.Pull, "{id, text}") || !strings.Contains(command.Push, "{id, text}") {
+		t.Errorf("the MSG command's pull and push do not both name the {id, text} the message travels as, so the two halves of the frame read as different things")
+	}
+
+	if !strings.Contains(strings.ToLower(command.Additive), "additive") {
+		t.Errorf("the MSG command carries no additive note, so a client that meets the frame without knowing it cannot read whether its connection survives")
+	}
+}
+
+// The send the dashboard's card posts is the section's one write, and the contract publishes it
+// as the session's alone, as the sibling admin writes are: the request names the text — required,
+// because a send with no text is refused — and the two optional instants, and the answer carries
+// the identifier the server assigned. The identifier is a number because a listener acknowledges
+// with it and every send after takes a greater one; a send that cannot carry a message is refused
+// rather than held.
+func TestTheContractPublishesTheMessageSendAndWhatItAnswers(t *testing.T) {
+	path, ok := contractPaths(t)["/api/admin/message"]
+	if !ok {
+		t.Fatalf("the contract carries no /api/admin/message path, so the dashboard's send posts to nothing the contract names")
+	}
+
+	var operations map[string]json.RawMessage
+
+	if err := json.Unmarshal(path, &operations); err != nil {
+		t.Fatalf("reading the contract's /api/admin/message: %v", err)
+	}
+
+	var operation struct {
+		Security []map[string][]string `json:"security"`
+	}
+
+	if err := json.Unmarshal(operations["post"], &operation); err != nil {
+		t.Fatalf("reading the contract's POST /api/admin/message: %v", err)
+	}
+
+	names := []string{}
+
+	for _, requirement := range operation.Security {
+		for name := range requirement {
+			names = append(names, name)
+		}
+	}
+
+	if len(names) != 1 || names[0] != "adminJwt" {
+		t.Errorf("the contract publishes POST /api/admin/message with the credentials %v; the send belongs to the session alone, as the sibling admin writes do", names)
+	}
+
+	body := string(operations["post"])
+
+	for _, want := range []string{
+		`#/components/schemas/MessageRequest`,
+		`#/components/schemas/MessageSendReply`,
+		`"400"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the contract's POST /api/admin/message never carries %s", want)
+		}
+	}
+
+	request := contractSchema(t, "MessageRequest")
+
+	for property, kind := range map[string]string{"text": "string", "notBefore": "string", "notAfter": "string"} {
+		if request[property] != kind {
+			t.Errorf("the contract's MessageRequest declares %s as %q, and the send needs it a %s", property, request[property], kind)
+		}
+	}
+
+	var contract struct {
+		Components struct {
+			Schemas map[string]struct {
+				Required []string `json:"required"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+
+	if err := json.Unmarshal([]byte(repoFile(t, "docs", "openapi.json")), &contract); err != nil {
+		t.Fatalf("reading the contract's schemas: %v", err)
+	}
+
+	if required := contract.Components.Schemas["MessageRequest"].Required; !slices.Contains(required, "text") {
+		t.Errorf("the contract's MessageRequest requires %v; the send with no text is refused, and the request says so", required)
+	}
+
+	if reply := contractSchema(t, "MessageSendReply"); reply["id"] != "integer" {
+		t.Errorf("the contract's MessageSendReply declares id as %q; the identifier is a number because a listener acknowledges with it and every send after takes a greater one", reply["id"])
+	}
+}
