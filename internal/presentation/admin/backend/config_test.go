@@ -68,14 +68,15 @@ type adminFixture struct {
 	systems     *fakes.Systems
 	tags        *fakes.Tags
 
-	logs     *fakes.Logs
-	hub      *fakes.Hub
-	sessions *fakes.AdministratorSessions
-	watches  *fakes.Dirwatchers
-	tokens   *fakes.Tokens
-	password *fakes.PasswordVerifier
-	hashes   *fakes.PasswordHasher
-	clock    *fakes.Clock
+	logs      *fakes.Logs
+	hub       *fakes.Hub
+	scheduler *fakes.Scheduler
+	sessions  *fakes.AdministratorSessions
+	watches   *fakes.Dirwatchers
+	tokens    *fakes.Tokens
+	password  *fakes.PasswordVerifier
+	hashes    *fakes.PasswordHasher
+	clock     *fakes.Clock
 
 	// mcpSettings and mcpSessions are the MCP Server section's store and the
 	// surface's held sessions: the switch's save writes the former and closes
@@ -118,14 +119,15 @@ func newAdminFixture() *adminFixture {
 		systems:     &fakes.Systems{},
 		tags:        &fakes.Tags{},
 
-		logs:     &fakes.Logs{},
-		hub:      fakes.NewHub(),
-		sessions: fakes.NewAdministratorSessions(),
-		watches:  fakes.NewDirwatchers(),
-		tokens:   fakes.NewTokens(),
-		password: fakes.NewPasswordVerifier(),
-		hashes:   fakes.NewPasswordHasher(),
-		clock:    fakes.NewClock(captureTime),
+		logs:      &fakes.Logs{},
+		hub:       fakes.NewHub(),
+		scheduler: fakes.NewScheduler(),
+		sessions:  fakes.NewAdministratorSessions(),
+		watches:   fakes.NewDirwatchers(),
+		tokens:    fakes.NewTokens(),
+		password:  fakes.NewPasswordVerifier(),
+		hashes:    fakes.NewPasswordHasher(),
+		clock:     fakes.NewClock(captureTime),
 
 		mcpSettings: &fakes.McpSettings{Stored: domain.DefaultMcpSettings()},
 		mcpSessions: &fakes.McpSessions{},
@@ -149,6 +151,8 @@ func newAdminFixture() *adminFixture {
 func (fixture *adminFixture) buildRoutes() http.Handler {
 	mux := http.NewServeMux()
 
+	messages := application.NewMessageStore(fixture.hub, fixture.scheduler, fixture.clock)
+
 	NewAdmin(AdminDeps{
 		AddUser: application.NewAddAccessUserHandler(application.AccessUserPorts{
 			ConfigurationRepositories: fixture.repositories(),
@@ -165,6 +169,7 @@ func (fixture *adminFixture) buildRoutes() http.Handler {
 		Logout:               application.NewAdminLogoutHandler(fixture.tokens, fixture.logs, fixture.clock),
 		Logs:                 fixture.logs,
 		Clock:                fixture.clock,
+		Message:              application.NewSendMessageHandler(messages),
 		SearchLogs:           application.NewSearchLogsHandler(fixture.logs, fixture.clock),
 		Status:               application.NewGetRuntimeStatusHandler(fixture.runtime, fixture.activity, fixture.tallies, fixture.clock),
 		BaseDir:              fixture.BaseDir,

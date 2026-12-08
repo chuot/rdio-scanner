@@ -23,3 +23,10 @@ type MessagePayload struct {
 	ID   int64  `json:"id"`
 	Text string `json:"text"`
 }
+
+// MessageSendReply is what an accepted send is answered with: the identifier the message was
+// assigned. The identifier is written as a JSON number, the way the server writes every other
+// identifier.
+type MessageSendReply struct {
+	ID int64 `json:"id"`
+}

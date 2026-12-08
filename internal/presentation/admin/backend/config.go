@@ -48,6 +48,10 @@ type AdminDeps struct {
 	Logs  ports.LogRepository
 	Clock ports.Clock
 
+	// Message sends the message an operator composes for the listeners' screens: the send
+	// command owns what text may say and what window it may carry.
+	Message *application.SendMessageHandler
+
 	// Configuration saves the whole configuration an administrator submits at once, which is the older
 	// of the two ways the administrator's page saves and the one command-line tooling uses.
 	Configuration *application.UpdateConfigurationHandler
@@ -127,6 +131,9 @@ type Admin struct {
 	logs  ports.LogRepository
 	clock ports.Clock
 
+	// message is the send that hands an operator's message to the listeners' screens.
+	message *application.SendMessageHandler
+
 	// trusted is the proxy list the operator named, handed down from Deps.
 	trusted *httpaddr.Trusted
 }
@@ -154,6 +161,7 @@ func NewAdmin(deps AdminDeps) *Admin {
 		version:              deps.Version,
 		logs:                 deps.Logs,
 		clock:                deps.Clock,
+		message:              deps.Message,
 		trusted:              deps.Trusted,
 	}
 }
@@ -178,6 +186,7 @@ func (admin *Admin) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/login", admin.Login)
 	mux.HandleFunc("/api/admin/logs", admin.Logs)
 	mux.HandleFunc("/api/admin/logout", admin.Logout)
+	mux.HandleFunc("/api/admin/message", admin.Message)
 	mux.HandleFunc("/api/admin/mcp", admin.Mcp)
 	mux.HandleFunc("/api/admin/mcp/capabilities", admin.McpCapabilities)
 	mux.HandleFunc("/api/admin/password", admin.Password)

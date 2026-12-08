@@ -568,6 +568,7 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Logout:               application.NewAdminLogoutHandler(tokensAdapter, s.logs, s.clock),
 		Logs:                 s.logs,
 		Clock:                s.clock,
+		Message:              application.NewSendMessageHandler(messages),
 
 		// The MCP Server section reads the settings the surface itself gates on and
 		// saves them: the same store and the surface's own held sessions, so a save
