@@ -987,6 +987,49 @@
         "description": "Change the administrator password. The current password is checked first."
       }
     },
+    "/api/admin/message": {
+      "post": {
+        "summary": "Send the message to the listeners' screens",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSendReply"
+                }
+              }
+            },
+            "description": "The message is current, carrying the identifier it was assigned."
+          },
+          "400": {
+            "description": "The send was refused: no text, or a window that cannot carry a message."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "No valid session token in the Authorization header."
+          },
+          "405": {
+            "description": "Method not answered by this endpoint."
+          }
+        },
+        "description": "Hold the submitted message as the one current message: it replaces whatever stood, the listeners receive it as the MSG frame of the listener protocol, and the server holds it in memory only — a restart clears it. The text is trimmed of surrounding spaces and capped at 1000 characters; the window bounds are optional instants, and a bound the server cannot read is no bound."
+      }
+    },
     "/api/admin/user-add": {
       "post": {
         "summary": "Add an access user",
@@ -2774,6 +2817,38 @@
           }
         }
       },
+      "MessageRequest": {
+        "type": "object",
+        "description": "The message the administrator's page submits. The window bounds are optional: a field left empty carries no bound on that side.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The message text. It is trimmed of surrounding spaces and capped at 1000 characters; a message with no text is refused."
+          },
+          "notBefore": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The instant, RFC 3339, before which the message is held back. Absent or unreadable: no lower bound."
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The instant, RFC 3339, after which the message stops being current. Absent or unreadable: no upper bound."
+          }
+        }
+      },
+      "MessageSendReply": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The identifier the message was assigned: strictly increasing, and what a listener acknowledges and stores as its cursor."
+          }
+        }
+      },
       "CallsSearchRequest": {
         "type": "object",
         "description": "The filters a call history search is asked with. Every field is optional; a field this server cannot read is left out of the echo it answers with.",
@@ -3149,6 +3224,13 @@
           "LFM": {
             "direction": "client → server, server → client",
             "summary": "Say which systems and talkgroups this listener wants live, and ack it."
+          },
+          "MSG": {
+            "direction": "client → server, server → client",
+            "summary": "Carry the operator's message to the listeners' screens.",
+            "pull": "[\"MSG\", cursor] — the client sends the identifier of the last message it acknowledged when it becomes a listener. The server answers only when the current message is newer than the cursor, as [\"MSG\", {id, text}]; a session without an access code is answered with the access-code request.",
+            "push": "[\"MSG\", {id, text}] — the server pushes a message the moment its window opens: to every session on an open server, and on a restricted one only to sessions holding an access code. The server holds one current message — a newer send replaces it, identifiers only increase, and a message with a window waits for its opening.",
+            "additive": "The command is additive: a client that does not know MSG leaves it unhandled and the connection stays open."
           },
           "VER": {
             "direction": "server → client",

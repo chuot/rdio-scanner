@@ -332,7 +332,7 @@ test('both ingestion endpoints are documented with the parser field catalogue', 
 
 // the listener protocol and the admin configuration socket are x-websocket components;
 // the LISTENER_COMMANDS set mirrors internal/presentation/scanner/backend/message.go
-const LISTENER_COMMANDS = ['CAL', 'CFG', 'IOS', 'LCL', 'LFM', 'LSC', 'MAX', 'PID', 'PIN', 'SRV', 'VER', 'XPR'];
+const LISTENER_COMMANDS = ['CAL', 'CFG', 'IOS', 'LCL', 'LFM', 'LSC', 'MAX', 'MSG', 'PID', 'PIN', 'SRV', 'VER', 'XPR'];
 
 test('the listener WebSocket protocol is documented with its full command set', () => {
   const listener = doc.components?.['x-websockets']?.listener;
