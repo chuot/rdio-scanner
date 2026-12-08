@@ -1552,13 +1552,18 @@ bcrypt_cost = 12</code></pre>
   <p>
     The Message section, directly below Dashboard in the navigation, carries the administration
     interface's one write to the listeners. Its <strong>Message</strong> field holds the words for
-    every listener's screen, and <strong>Send</strong> posts them. The two optional fields,
+    every listener's screen. The <strong>Send</strong> button rides the form's right end and waits
+    for the text: disabled while the field is empty, ready once the field carries words, and
+    disabled again when the words go. The two optional fields,
     <strong>Show from</strong> and <strong>Show until</strong>, sit side by side and give the
     message a window: the server withholds it until the first moment and stops delivering it after
     the second, and a listener who connects after the window has closed never sees it. A send the
     server takes answers with <em>Message sent to listeners</em> and clears the fields; a refused
     one — empty text, or a window that runs backwards or has already closed — answers with
-    <em>The message was refused</em>, and the text stands for the correction.
+    <em>The message was refused</em>, and the text stands for the correction. Every send the server
+    takes files one line in the log under <em>Administration</em>, naming the text the server
+    stored and the message's window when one was set, so what went out stays on the record after
+    the message itself is deleted.
   </p>
   <p>
     Beneath the send form the section lists every message the server holds, newest send first, in
@@ -2799,7 +2804,7 @@ rm -f ${basename}.*</code></pre>
       <tr><td><code>prune</code></td><td>Retention</td><td>The retention pass, how much it removed, and what stopped it removing anything.</td></tr>
       <tr><td><code>logs</code></td><td>Log search</td><td>The log view failing to answer a search.</td></tr>
       <tr><td><code>database</code></td><td>Database</td><td>The database migration: what it migrated, what it refused, and what it left damaged.</td></tr>
-      <tr><td><code>admin</code></td><td>Administration</td><td>The administrator account: a password changed or not changed, a user added or removed, a new signing secret, the administration interface's own connection — joined, ended, or presenting a session token this server did not issue — and a request from the administrator whose body the server could not read.</td></tr>
+      <tr><td><code>admin</code></td><td>Administration</td><td>The administrator account: a password changed or not changed, a user added or removed, a new signing secret, the administration interface's own connection — joined, ended, or presenting a session token this server did not issue — a request from the administrator whose body the server could not read, and a message sent to listeners.</td></tr>
       <tr><td><code>mcp</code></td><td>Assistant surface</td><td>The Model Context Protocol endpoint, when it is enabled: a caller it would not let in, named by the address the request came from; a capability refusing a caller; a capability that changed the deployment; and the endpoint's own transport trouble. It files no entry for a read an assistant was entitled to, and no entry ever carries a credential.</td></tr>
       <tr><td><code>maintenance</code></td><td>Maintenance</td><td>What a maintenance run cleared from the deployment: the unit rows carrying their own radio number as their label, the tables the previous server left standing, and the archive that held what the migration could not carry. Each removal is one entry, and a run that cleared nothing files nothing.</td></tr>
       <tr><td><code>calls</code></td><td>Calls</td><td>A call an operator acted on, such as pinning one. The current server writes nothing under this name; on a database upgraded from the previous server it holds the entries that server wrote.</td></tr>
@@ -4970,7 +4975,7 @@ error: the database file /app/data/rdio-scanner.db is a folder
     <thead><tr><th scope="col">Shown as</th><th scope="col">Filter value</th><th scope="col">The part it names</th></tr></thead>
     <tbody>
       <tr><td><em>Access codes</em></td><td><code>access</code></td><td>The listener's credential: attempts, scope, limits, expiry</td></tr>
-      <tr><td><em>Administration</em></td><td><code>admin</code></td><td>The administrator account, the interface's sessions, and a save whose body the server could not read</td></tr>
+      <tr><td><em>Administration</em></td><td><code>admin</code></td><td>The administrator account, the interface's sessions, a save whose body the server could not read, and a message sent to listeners</td></tr>
       <tr><td><em>Assistant surface</em></td><td><code>mcp</code></td><td>The protocol endpoint: refusals, and what a tool changed</td></tr>
       <tr><td><em>Audio conversion</em></td><td><code>ffmpeg</code></td><td>The converter: what it was asked for, what it produced</td></tr>
       <tr><td><em>Call ingest</em></td><td><code>ingest</code></td><td>The call being placed: the system, site, talkgroup, unit it resolved to</td></tr>
