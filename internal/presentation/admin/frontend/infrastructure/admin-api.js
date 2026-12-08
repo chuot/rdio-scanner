@@ -118,6 +118,13 @@ export function createAdminApi({ fetchImpl = globalThis.fetch, storage, onUnauth
     changePassword(currentPassword, newPassword) {
       return request('POST', '/password', { currentPassword, newPassword });
     },
+
+    // the operator's message to the listeners: the text and the window the page read
+    // from its datetime fields. The server answers the identifier it assigned, and
+    // refuses a text or a window that cannot carry a message.
+    sendMessage(message) {
+      return request('POST', '/message', message);
+    },
   };
 
   function assertSection(section) {

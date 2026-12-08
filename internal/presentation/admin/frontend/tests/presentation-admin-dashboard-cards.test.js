@@ -460,16 +460,39 @@ test('the log health card names the parts of the server that wrote the log', () 
   el.disconnectedCallback();
 });
 
-// the dashboard is a read, not a form: it saves nothing, no field-like controls
-test('the dashboard saves nothing and asks for nothing', () => {
+// the reading saves nothing: the dashboard's one form is the operator's message,
+// and every control that edits something belongs to it
+test('the only form on the dashboard is the message', () => {
   const el = openDashboard();
 
-  const editable = findAll(el, (node) => ['input', 'select', 'textarea'].includes(node.tag));
+  const forms = findAll(el, (node) => node.tag === 'form');
 
-  assert.equal(editable.length, 0, `the dashboard carries ${editable.length} control(s) that edit something`);
+  assert.equal(forms.length, 1, `the dashboard carries ${forms.length} form(s), want the message and nothing else`);
+
+  const message = forms[0];
+
+  assert.ok(message.classList?.contains('rdio-message-form'), 'the one form on the dashboard is not the message');
+
+  const editing = findAll(el, (node) => ['input', 'select', 'textarea'].includes(node.tag));
+
+  for (const control of editing) {
+    let node = control;
+    let inside = false;
+
+    while (node) {
+      if (node === message) {
+        inside = true;
+
+        break;
+      }
+
+      node = node.parent;
+    }
+
+    assert.ok(inside, 'a control that edits something sits outside the message form');
+  }
 
   assert.equal(findAll(el, (node) => node.classList?.contains('rdio-admin-save-bar')).length, 0, 'the dashboard carries a save bar');
-  assert.equal(findAll(el, (node) => node.tag === 'form').length, 0, 'the dashboard carries a form');
 
   el.disconnectedCallback();
 });
