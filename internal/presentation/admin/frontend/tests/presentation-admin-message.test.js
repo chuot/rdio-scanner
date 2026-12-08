@@ -278,6 +278,21 @@ test('the send control is a full-size button at the right end of the action row'
   );
 });
 
+// The row stands clear of the fields above it: the send control rides a row of its own below
+// the window fields, and without space of its own the row's control sits against the fields'
+// own margins. The row carries the space the dialog's action row carries — the same token,
+// the same distance from what stands above it.
+test('the action row stands clear of the fields above it', () => {
+  const stylesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles');
+  const adminCss = readFileSync(join(stylesDir, 'admin.css'), 'utf8');
+
+  assert.match(
+    adminCss,
+    /rdio-admin \.rdio-message-form \.actions\s*\{[^}]*margin-top:\s*var\(--rdio-space-4\)/,
+    "the stylesheet does not stand the action row clear of the fields above it",
+  );
+});
+
 test('sending posts the text and says the message was sent', async () => {
   calls.length = 0;
 
