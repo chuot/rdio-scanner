@@ -40,27 +40,73 @@ type SendMessageCommand struct {
 }
 
 // SendMessageResult is what a send that was not refused carries back: the identifier the
-// message was assigned.
+// message was assigned, and the text and window the store settled on. The handler files the
+// send's trace from these — the entry is the record of what the listeners saw, so it names
+// what the store stored, not what the command typed.
 type SendMessageResult struct {
-	ID int64
+	ID        int64
+	Text      string
+	NotBefore time.Time
+	NotAfter  time.Time
 }
 
 // SendMessageHandler is the send command's entry point. The store holds the rules — what text
 // can be carried, what window can be named, and when a message reaches the listeners — so the
-// handler is the command's door and the store is its brain.
+// handler is the command's door and the store is its brain. The door also files the send's
+// trace: one entry in the server log for every send the store accepted, naming the stored text
+// and the window when the send named one.
 type SendMessageHandler struct {
 	store *MessageStore
+	logs  ports.LogRepository
+	clock ports.Clock
 }
 
-// NewSendMessageHandler returns the send handler over the given store.
-func NewSendMessageHandler(store *MessageStore) *SendMessageHandler {
-	return &SendMessageHandler{store: store}
+// NewSendMessageHandler returns the send handler over the given store, filing its trace
+// through the given log repository at the given clock's time.
+func NewSendMessageHandler(store *MessageStore, logs ports.LogRepository, clock ports.Clock) *SendMessageHandler {
+	return &SendMessageHandler{store: store, logs: logs, clock: clock}
 }
 
 // Handle carries the send to the store, which assigns the identifier, writes the message to the
-// table, and pushes it or schedules its delivery according to its window.
+// table, and pushes it or schedules its delivery according to its window. A send the store
+// accepted files one entry in the server log; a refused one files nothing.
 func (handler *SendMessageHandler) Handle(ctx context.Context, command SendMessageCommand) (SendMessageResult, error) {
-	return handler.store.Send(ctx, command)
+	result, err := handler.store.Send(ctx, command)
+	if err != nil {
+		return result, err
+	}
+
+	handler.writeLog(ctx, sendLogMessage(result))
+
+	return result, nil
+}
+
+// sendLogMessage is the entry a settled send files: the stored text in quotes, and the window
+// in the words the send form itself uses when the send named one.
+func sendLogMessage(result SendMessageResult) string {
+	message := `a message was sent to listening screens: "` + result.Text + `"`
+
+	switch {
+	case !result.NotBefore.IsZero() && !result.NotAfter.IsZero():
+		message += " (show from " + formatWindowInstant(result.NotBefore) + " until " + formatWindowInstant(result.NotAfter) + ")"
+	case !result.NotBefore.IsZero():
+		message += " (show from " + formatWindowInstant(result.NotBefore) + ")"
+	case !result.NotAfter.IsZero():
+		message += " (show until " + formatWindowInstant(result.NotAfter) + ")"
+	}
+
+	return message
+}
+
+// formatWindowInstant is a window instant in the words an operator reads off the log view's
+// timestamps: year, month, day, and the time of day.
+func formatWindowInstant(at time.Time) string {
+	return at.Format("2006-01-02 15:04:05")
+}
+
+// writeLog files the send's trace at info level under the admin source.
+func (handler *SendMessageHandler) writeLog(ctx context.Context, message string) {
+	appendServerLog(ctx, handler.logs, handler.clock, domain.LogLevelInfo, domain.LogSourceAdmin, message)
 }
 
 // GetCurrentMessageQuery is a listener's pull: the last identifier it acknowledged. The store
@@ -168,7 +214,7 @@ func (store *MessageStore) Send(ctx context.Context, command SendMessageCommand)
 		store.hub.BroadcastMessage(message)
 	}
 
-	return SendMessageResult{ID: message.ID}, nil
+	return SendMessageResult{ID: message.ID, Text: message.Text, NotBefore: message.NotBefore, NotAfter: message.NotAfter}, nil
 }
 
 // deliverWhenOpened is a scheduled window opening arriving: the table is read again before
