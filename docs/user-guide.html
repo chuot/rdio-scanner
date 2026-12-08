@@ -819,6 +819,14 @@ display does the same thing. While filled, the control is named <code>Exit fulls
 The display sits dimmed when nothing is happening. A new call or a pressed button lights it again, and
 it dims again a few seconds later.
 </p>
+<p>
+Your operator can send a message to the screen. It arrives as a dialog named <code>Message</code> with
+one button, <code>OK</code>. The audio keeps playing while the dialog waits, and the dialog stays on
+the screen until you answer it. Answering <code>OK</code> takes the message down for good: the same
+message does not come back on this device, and a message you leave unanswered is waiting when you
+return. A second message replaces the text of the one on screen rather than opening a second dialog
+beside it.
+</p>
 </section>
 
 <section>
@@ -1174,6 +1182,7 @@ button. The small line above the system row can hold the system type.
 <tr><th scope="row"><code>Invalid unlock code</code></th><td>The server does not know that code. Check what you typed.</td></tr>
 <tr><th scope="row"><code>Too many connections</code></th><td>Too many people are using your code at once. Try again later.</td></tr>
 <tr><th scope="row"><code>New version available</code></th><td>A newer build is waiting. The dialog asks whether to reload the page.</td></tr>
+<tr><th scope="row"><code>Message</code></th><td>A message from your operator. The dialog stays until you answer it.</td></tr>
 <tr><th scope="row"><code>For further assistance please contact</code></th><td>The notice that gives your operator's address for help.</td></tr>
 <tr><th scope="row"><code>0 of 0</code></th><td>The search answered with nothing. Widen the boxes and try again.</td></tr>
 </table>

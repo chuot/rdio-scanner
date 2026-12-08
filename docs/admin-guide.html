@@ -1511,7 +1511,7 @@ bcrypt_cost = 12</code></pre>
     <caption>The sections, and what each one configures</caption>
     <thead><tr><th scope="col">Section</th><th scope="col">What it carries</th><th scope="col">Chapter</th></tr></thead>
     <tbody>
-      <tr><td>Dashboard</td><td>What the server is doing right now: how long it has been up, the listener connections it is holding, the directory watchers it started, the calls it recorded in the last 24 hours and the talkgroups busiest among them, and the errors and warnings its own log holds. It reads and never writes, and it is the section you land on after signing in.</td><td><a href="#ch-08-administration-interface">8</a></td></tr>
+      <tr><td>Dashboard</td><td>What the server is doing right now: how long it has been up, the listener connections it is holding, the directory watchers it started, the calls it recorded in the last 24 hours and the talkgroups busiest among them, and the errors and warnings its own log holds. A card beneath the readings sends a message to every listener's screen. It is the section you land on after signing in.</td><td><a href="#ch-08-administration-interface">8</a></td></tr>
       <tr><td>Systems</td><td>The systems: each row's own fields, and the system's list of blacklisted talkgroup references.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
       <tr><td>Sites</td><td>The sites of the system you have selected.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
       <tr><td>Talkgroups</td><td>The talkgroups of the system you have selected.</td><td><a href="#ch-11-systems-sites-talkgroups-units">11</a></td></tr>
@@ -1536,15 +1536,32 @@ bcrypt_cost = 12</code></pre>
   </p>
 
   <p>
-    <strong>Dashboard</strong> opens the moment your session begins, and it is the only read-only section:
-    its cards carry no fields, and it has no save control. Uptime and the base it runs from, listener
-    connections held open, watchers started, the calls recorded over the past 24 hours together with the
-    busiest talkgroups among them, and any errors or warnings sitting in its log — all of it appears as
-    cards, and a caption under the cards gives the moment of the snapshot. The page re-reads on a
+    <strong>Dashboard</strong> opens the moment your session begins. Uptime and the base it runs from,
+    listener connections held open, watchers started, the calls recorded over the past 24 hours together
+    with the busiest talkgroups among them, and any errors or warnings sitting in its log — all of it
+    appears as cards, and a caption under the cards gives the moment of the snapshot. The page re-reads on a
     five-second cycle; the <strong>Auto-refresh</strong> button reads <strong>Auto-refresh on</strong> while it is
     doing that and <strong>Auto-refresh off</strong> when it is not, and <strong>Read again</strong> takes one
     fresh reading whenever you press it. If the server falls silent, the dashboard removes its
     figures instead of leaving stale ones on screen and states the problem in text.
+  </p>
+
+  <p>
+    Beneath the reading cards sits the section's one write: the message card. Its <strong>Message</strong>
+    field holds the words for every listener's screen, and <strong>Send</strong> posts them. The two
+    optional fields, <strong>Show from</strong> and <strong>Show until</strong>, give the message a
+    window: the server withholds it until the first moment and stops delivering it after the second,
+    and a listener who connects after the window has closed never sees it. A send the server takes
+    answers with <em>Message sent to listeners</em> and clears the fields; a refused one — empty text,
+    or a window that runs backwards or has already closed — answers with <em>The message was
+    refused</em>, and the text stands for the correction.
+  </p>
+  <p>
+    The server holds one message at a time, and it holds it in memory only: sending a second message
+    replaces the first whether or not any listener has answered it, and a restart of the server drops
+    whatever it held. On the listeners' screens the message waits in a dialog until the listener
+    answers <strong>OK</strong>; the audio keeps playing while it waits, and a message a device has
+    answered does not come back on that device.
   </p>
 
   <h3>Rows, the save bar, and the conflict banner</h3>
