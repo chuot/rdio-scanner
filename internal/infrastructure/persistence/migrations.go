@@ -45,7 +45,7 @@ type Progress func(level, message string)
 // Stages that add columns or indexes this server owns run before the pass: the
 // log source column, the call audio length column, the two capped-column
 // widenings, the calls search index, the call history index set, the migration
-// archive, and the options key index are additive steps kept out of the dialect
+// archive, the options key index, and the messages table are additive steps kept out of the dialect
 // schemas. A database the legacy server
 // already migrated can still
 // hold damage this pass will not touch, because the v6 rows it read from are
@@ -140,6 +140,15 @@ func Migrate(ctx context.Context, db *sql.DB, dialect Dialect, clock ports.Clock
 	// here, whether or not this start is the one that creates the archive table: an archived call
 	// keeps its recording in that column, and the carry stages below are what write it.
 	if err := ensureMigrationArchiveCapacity(ctx, s, progress); err != nil {
+		return operationError("database", "migrate", err)
+	}
+
+	// The messages table is this server's own, and it arrives here rather than in the
+	// dialect schemas: the operator's messages are rows the server writes and reads, and
+	// the table has to stand on every database — fresh or legacy-written — before the
+	// server answers a send or a pull. Unlike the archive, the step runs on every database
+	// whatever the legacy probe answers, because the rows it holds are this server's own.
+	if err := ensureMessagesTable(ctx, s); err != nil {
 		return operationError("database", "migrate", err)
 	}
 

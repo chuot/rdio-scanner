@@ -196,7 +196,7 @@ test('the dashboard heads the navigation, whichever way the session started', as
 
     assert.equal(sections[0], 'dashboard', `the navigation opens with ${navLabel(items[0]) ?? 'nothing'}, not with the landing, on ${how}`);
     assert.equal(navLabel(items[0]), 'Dashboard', `the first item in the navigation is not labelled Dashboard, on ${how}`);
-    assert.equal(sections[1], 'systems', `the section at the top of the hierarchy is not the one after the landing, on ${how}`);
+    assert.equal(sections[1], 'message', `the section at the top of the hierarchy is not the one after the landing, on ${how}`);
   };
 
   window.sessionStorage.setItem(ADMIN_TOKEN_KEY, 'a-token-the-browser-is-holding');

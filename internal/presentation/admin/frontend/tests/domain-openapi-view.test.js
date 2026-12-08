@@ -29,6 +29,7 @@ test('the groups carry the admin-facing names of the surface', () => {
     'Authentication',
     'Config',
     'Alerts',
+    'Messages',
     'Status',
     'Logs',
     'Calls',
@@ -49,6 +50,22 @@ test('the Status group names the one live status read', () => {
   assert.ok(status, 'the view names no Status group: the status read lands in no group');
 
   assert.deepEqual(status.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`), ['GET /api/admin/status']);
+});
+
+// the message endpoints are their own group: the send, the list the section's rows are built
+// from, and the delete the rows carry — a push to the listeners, not a saved resource
+test('the Messages group names the message send, its list, and its delete', () => {
+  const groups = buildOpenApiGroups(contract);
+
+  const messages = groups.find((group) => group.title === 'Messages');
+
+  assert.ok(messages, 'the view names no Messages group: the message endpoints land in no group');
+
+  assert.deepEqual(messages.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`).sort(), [
+    'DELETE /api/admin/message/{messageId}',
+    'GET /api/admin/message',
+    'POST /api/admin/message',
+  ]);
 });
 
 // the three call history endpoints form their own group

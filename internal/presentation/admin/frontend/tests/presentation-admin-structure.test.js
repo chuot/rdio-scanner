@@ -25,6 +25,7 @@ const STYLESHEET = join(presentationDir, 'admin', 'frontend', 'styles', 'admin.c
 
 const SECTIONS = [
   { name: 'dashboard', label: 'Dashboard' },
+  { name: 'message', label: 'Message' },
   { name: 'systems', label: 'Systems' },
   { name: 'sites', label: 'Sites' },
   { name: 'talkgroups', label: 'Talkgroups' },
@@ -265,9 +266,10 @@ describe('admin structure — the list of sections', () => {
     }
   });
 
-  // the section column follows the order the work runs in: server, system and
-  // levels, listener browsing, audio in, send and listen permission, behavior,
-  // history, maintenance, and the published contract last as reference
+  // the section column follows the order the work runs in: server, the message
+  // the operator tells listeners next, system and levels, listener browsing,
+  // audio in, send and listen permission, behavior, history, maintenance, and
+  // the published contract last as reference
   it('shows the sections in the order the administrator works through the deployment', () => {
     const items = navOrder(shell());
 

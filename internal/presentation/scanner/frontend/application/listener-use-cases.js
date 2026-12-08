@@ -19,6 +19,7 @@ import { resolveAlertSequence } from '../domain/alert-priority.js';
 import { holdSystemMap, holdTalkgroupMap } from '../domain/hold.js';
 import { enqueue, filterActive, playbackQueueCount as playbackQueueCountOf } from '../domain/playback-queue.js';
 import { clearPin, initialAuthState, nextAuthState, readPin, savePin } from '../domain/pin.js';
+import { readMessageCursor, saveMessageCursor } from '../domain/message-cursor.js';
 import { PLAYBACK_GAP_MS } from '../infrastructure/audio-engine.js';
 
 export const LivefeedMode = { Offline: 'offline', Online: 'online', Playback: 'playback' };
@@ -57,6 +58,14 @@ export function createListenerUseCases({
 
   let auth = initialAuthState();
   let listeners = 0;
+
+  // the counter that rides every message change, so a message the listener has not
+  // acknowledged re-notifies even when it arrives again unchanged.
+  let messageSeq = 0;
+
+  // the scheduled messages that arrived while one was on screen, in the order they
+  // arrived: the dialogs show one at a time, and acknowledging shows the next.
+  let pendingMessages = [];
 
   // the code this client last offered the server, kept only so that an answer the
   // server accepts can be put back where it came from. a refused one is dropped.
@@ -514,6 +523,44 @@ export function createListenerUseCases({
     socket.send('PIN', btoa(pin));
   }
 
+  // acknowledging is the listener saying it has seen the message: its identifier
+  // becomes the device's cursor, and the message leaves the state. what is read is
+  // what the page shows, so acknowledging keeps the newest message shown; with
+  // nothing shown, acknowledging does nothing. the message shown next is the
+  // device's own queue when it holds one — the dialogs show one at a time — and a
+  // pull with the new cursor when it holds none, so every acknowledgment asks the
+  // server for the next deliverable message.
+  function acknowledgeMessage() {
+    const shown = store.getState().message;
+
+    if (!shown) return;
+
+    saveMessageCursor(storage.local, shown.id);
+
+    messageSeq += 1;
+
+    emit({ message: null, messageSeq });
+
+    if (pendingMessages.length > 0) {
+      // The dialog the acknowledgment answers closes itself after the click, and a
+      // queued message must not be rendered into it: the advance rides the next
+      // turn of the loop, so the closed dialog makes room for the next one.
+      setTimeoutImpl(() => {
+        const next = pendingMessages.shift();
+
+        if (!next) return;
+
+        messageSeq += 1;
+
+        emit({ message: next, messageSeq });
+      }, 0);
+
+      return;
+    }
+
+    socket.send('MSG', readMessageCursor(storage.local));
+  }
+
   function beep(style) {
     const sequence = config?.keypadBeeps?.[style];
     if (sequence) return audio.playOscillators(sequence);
@@ -604,6 +651,12 @@ export function createListenerUseCases({
         if (livefeedMode === LivefeedMode.Online) startLivefeed();
 
         emit({ auth, categories, config, holdSys: !!priorToHoldSystem, holdTg: !!priorToHoldTalkgroup, map: livefeedMap });
+
+        // the configuration is what makes this connection a listener, so this is the
+        // moment the client asks for whatever it has not acknowledged yet: the cursor
+        // it keeps, and the server answers with only what is newer than it.
+        socket.send('MSG', readMessageCursor(storage.local));
+
         break;
       }
 
@@ -638,6 +691,49 @@ export function createListenerUseCases({
         auth = nextAuthState(auth, { type: 'too-many' });
         emit({ auth });
         break;
+
+      case 'MSG': {
+        // the operator's message: shown only when it is newer than the cursor the
+        // device acknowledged, so a message this device has already seen never comes
+        // back. a frame that is not a well-formed message is ignored, the way a frame
+        // matching no known command is.
+        const arrival = event.payload;
+
+        if (!arrival || typeof arrival !== 'object') break;
+
+        const { id, text, notBefore } = arrival;
+
+        if (!Number.isSafeInteger(id) || id <= 0) break;
+        if (typeof text !== 'string' || text === '') break;
+
+        // the window's opening, absent for a message that opens at once. a frame
+        // that names one carries a whole number of milliseconds above the epoch,
+        // and one carrying anything else is not a well-formed message.
+        const scheduled = notBefore !== undefined && notBefore !== null;
+
+        if (scheduled && (!Number.isSafeInteger(notBefore) || notBefore <= 0)) break;
+
+        if (id <= readMessageCursor(storage.local)) break;
+
+        // a scheduled message that arrives while one is on screen waits its turn:
+        // the dialogs show one at a time, and acknowledging shows the next. the
+        // message already on screen is the exception — a frame carrying it again
+        // re-notifies, the way a re-arrival does for any message the listener has
+        // not acknowledged.
+        const onScreen = store.getState().message;
+
+        if (scheduled && onScreen && onScreen.id !== id) {
+          pendingMessages.push({ id, text });
+
+          break;
+        }
+
+        messageSeq += 1;
+
+        emit({ message: { id, text }, messageSeq });
+
+        break;
+      }
 
       case 'PIN': {
         // The server asks for the access code whenever it needs one, including on
@@ -677,6 +773,7 @@ export function createListenerUseCases({
   });
 
   return {
+    acknowledgeMessage,
     avoid,
     authenticate,
     beep,

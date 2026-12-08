@@ -915,6 +915,7 @@ func navigationSections(t *testing.T) []string {
 // The chapter that describes each section the navigation lists.
 var sectionGuideChapters = map[string]string{
 	"Dashboard":   "ch-08-administration-interface",
+	"Message":     "ch-08-administration-interface",
 	"Systems":     "ch-11-systems-sites-talkgroups-units",
 	"Sites":       "ch-11-systems-sites-talkgroups-units",
 	"Talkgroups":  "ch-11-systems-sites-talkgroups-units",
@@ -2768,5 +2769,79 @@ func TestTheGuideSaysWhatAnUploadNamesItsRadiosAndChannelsUnder(t *testing.T) {
 					row.field, unwanted, cell)
 			}
 		}
+	}
+}
+
+// messageSource is the page the Message section ships in. The guide quotes the section's
+// fields and both of the answers a send gets, so a wording reworded on one side is
+// refused until the other side follows it.
+const messageSource = "internal/presentation/admin/frontend/presentation/admin/rdio-admin-message.js"
+
+// The Message section carries the administration interface's one write to the listeners, and
+// the guide says what it carries: the three fields, the button that posts, the two answers a
+// send gets, and what an operator needs before sending — one message at a time, held in memory
+// only, a restart clearing it. The section stands under a heading of its own, and the
+// Dashboard's own lines no longer carry the send.
+func TestTheGuideSaysWhatTheMessageSectionCarries(t *testing.T) {
+	body := guidePath(t)
+
+	text := words(chapterOf(t, body, "ch-08-administration-interface"))
+	source := repoFile(t, strings.Split(messageSource, "/")...)
+
+	for _, want := range []string{
+		"Message",
+		"Show from",
+		"Show until",
+		"Send",
+		"Message sent to listeners",
+		"The message was refused",
+		"Upcoming",
+		"Past",
+		"Clone message",
+		"Delete message",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the guide's administration chapter never says %q, which the Message section carries", want)
+		}
+
+		if !strings.Contains(source, want) {
+			t.Errorf("%s no longer carries %q, which the guide names as what the section says", messageSource, want)
+		}
+	}
+
+	for _, claim := range []string{
+		"clone",
+		"delete",
+		"one at a time",
+		"in order",
+		"restart",
+		"the audio keeps playing",
+		"does not come back on that device",
+	} {
+		if !strings.Contains(text, claim) {
+			t.Errorf("the guide's administration chapter never says %q, so the list and the queue read as something the section does not carry", claim)
+		}
+	}
+
+	for _, stale := range []string{"in memory only", "replaces the first"} {
+		if strings.Contains(text, stale) {
+			t.Errorf("the guide's administration chapter still says the message is held %q, but the server saves every message in its store and a restart loses none", stale)
+		}
+	}
+
+	if !strings.Contains(body, "<h3>Message</h3>") {
+		t.Error("the guide gives the message no heading of its own, so the send still reads as part of the Dashboard")
+	}
+
+	for _, stale := range []string{"message card", "Beneath the reading cards", "A card beneath the readings"} {
+		if strings.Contains(text, stale) {
+			t.Errorf("the guide's administration chapter still places the send on the Dashboard with %q, but the message has its own section", stale)
+		}
+	}
+
+	// A clone copies the row's text alone: the window fields stand empty, so a duplicated
+	// message never carries a window the new send did not ask for.
+	if strings.Contains(text, "text and window") {
+		t.Error("the guide's administration chapter still says the clone fills the form with the row's text and window, but a clone copies the text alone")
 	}
 }

@@ -317,6 +317,7 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 	downstreams := persistence.NewDownstreams(s.db, s.dialect)
 	groups := persistence.NewGroups(s.db, s.dialect)
 	logs := persistence.NewLogs(s.db, s.dialect)
+	messageRepo := persistence.NewMessages(s.db, s.dialect)
 	options := persistence.NewOptions(s.db, s.dialect)
 	systems := persistence.NewSystems(s.db, s.dialect)
 	tags := persistence.NewTags(s.db, s.dialect)
@@ -551,6 +552,14 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
 	})
 
+	// The message store is shared by the two surfaces: the administrator's endpoint sends
+	// through it, and the listener endpoint answers pulls from it. One store, one table.
+	messages := application.NewMessageStore(hub, s.scheduler, s.clock, messageRepo)
+
+	if err := messages.Seed(ctx); err != nil {
+		return fmt.Errorf("seeding the message store: %w", err)
+	}
+
 	adminAPI := adminbackend.NewAdmin(adminbackend.AdminDeps{
 		AddUser:              application.NewAddAccessUserHandler(accessUserPorts),
 		Config:               application.NewGetConfigHandler(s.repos),
@@ -563,6 +572,9 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Logout:               application.NewAdminLogoutHandler(tokensAdapter, s.logs, s.clock),
 		Logs:                 s.logs,
 		Clock:                s.clock,
+		Message:              application.NewSendMessageHandler(messages),
+		ListMessages:         application.NewListMessagesHandler(messages),
+		DeleteMessage:        application.NewDeleteMessageHandler(messages),
 
 		// The MCP Server section reads the settings the surface itself gates on and
 		// saves them: the same store and the surface's own held sessions, so a save
@@ -601,6 +613,7 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Hub:      hub,
 		Livefeed: application.NewSetLivefeedHandler(hub),
 		Logs:     s.logs,
+		Message:  application.NewGetCurrentMessageHandler(messages),
 		Search:   application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
 		Settings: s.settings,
 		Version:  s.config.Version,

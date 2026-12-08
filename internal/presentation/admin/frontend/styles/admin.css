@@ -1479,6 +1479,77 @@ rdio-systems-selection .indent {
   margin-left: 24px;
 }
 
+/* --- message section ---------------------------------------------------------------- */
+
+/* The two window fields sit side by side: they bound one window between them, so the
+   pair reads as the two ends of one control. Each field keeps the measure its datetime
+   face needs, and the pair wraps to one field per line when the card is too narrow. */
+
+rdio-admin .rdio-message-form .field-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--rdio-space-4);
+}
+
+rdio-admin .rdio-message-form .field-inline > rdio-form-field {
+  flex: 1 1 220px;
+}
+
+/* The list card stands below the send form: both are the section's cards, so the
+   space between them is the space between cards, and the card keeps its own centring. */
+
+rdio-admin .rdio-message-list {
+  margin: var(--rdio-space-3) auto 0;
+}
+
+rdio-admin .message-group + .message-group {
+  margin-top: var(--rdio-space-3);
+}
+
+rdio-admin .message-group-title {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 0 0 var(--rdio-space-2);
+}
+
+/* A row is one line: the text, the instants, and the two things the operator does
+   with the message. The text takes the room it needs and wraps long words; the row
+   draws no divider, because there is no second line to divide it from. */
+
+rdio-admin .rdio-message-row > .row.top {
+  border-bottom: none;
+}
+
+/* The two actions ride the row's right side as one group with the row's own gap between
+   them, so a wide row's leftover space — which the row spreads between its groups — never
+   lands between the clone and the delete. */
+
+rdio-admin .rdio-message-row > .row.top > .row-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--rdio-space-2);
+}
+
+rdio-admin .rdio-message-row .message-text {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+
+/* The list redraws when it changes — a send joins it, a delete leaves it — and a row
+   arrives with a short fade, so the change reads as the list answering rather than
+   the section redrawing under the operator. */
+
+rdio-admin .rdio-message-row {
+  animation: rdio-message-row-in 160ms ease-out;
+}
+
+@keyframes rdio-message-row-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* --- narrow screens: sidebar collapses into a top bar ----------------------------------- */
 
 @media (max-width: 719px) {
@@ -1550,6 +1621,13 @@ rdio-systems-selection .indent {
      motion of it changing is nothing the operator needs. */
   rdio-admin .rdio-dashboard-bar {
     transition: none;
+  }
+
+  /* The message list's rows arrive with a short fade. With the preference set, a row
+     takes its place at once: the row's presence is what says the list changed, and
+     the fade of it arriving is nothing the operator needs. */
+  rdio-admin .rdio-message-row {
+    animation: none;
   }
 }
 

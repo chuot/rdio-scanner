@@ -293,3 +293,33 @@ describe('infrastructure/admin-api — MCP settings', () => {
         assert.deepEqual(res, grouped);
     });
 });
+
+describe('infrastructure/admin-api — the message surface', () => {
+    it('GET /api/admin/message returns the list the server holds', async () => {
+        const fakes = createFakes();
+        const held = { messages: [{ id: 7, text: 'Bridge closed', sentAt: '2026-12-08T12:00:00.000Z' }] };
+        fakes.respond('/api/admin/message', 200, held);
+
+        const api = createAdminApi(fakes);
+
+        const res = await api.listMessages();
+
+        assert.equal(fakes.requests[0].url, '/api/admin/message');
+        assert.equal(fakes.requests[0].options.method, 'GET');
+        assert.equal(fakes.requests[0].options.body, undefined, 'the list read sends a body');
+        assert.deepEqual(res, held);
+    });
+
+    it('DELETE /api/admin/message/<id> names the message and sends no body', async () => {
+        const fakes = createFakes();
+        fakes.respond('/api/admin/message/7', 200, {});
+
+        const api = createAdminApi(fakes);
+
+        await api.deleteMessage(7);
+
+        assert.equal(fakes.requests[0].url, '/api/admin/message/7');
+        assert.equal(fakes.requests[0].options.method, 'DELETE');
+        assert.equal(fakes.requests[0].options.body, undefined, 'the delete sends a body');
+    });
+});

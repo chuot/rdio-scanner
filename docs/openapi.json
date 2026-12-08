@@ -987,6 +987,109 @@
         "description": "Change the administrator password. The current password is checked first."
       }
     },
+    "/api/admin/message": {
+      "get": {
+        "summary": "List the messages the server holds",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageListReply"
+                }
+              }
+            },
+            "description": "Every message the server holds, newest send first, upcoming and past alike."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "No valid session token in the Authorization header."
+          },
+          "405": {
+            "description": "Method not answered by this endpoint."
+          },
+          "417": {
+            "description": "Persistence failure"
+          }
+        },
+        "description": "Read every message the server holds for the section's list, newest send first: each row carries the identifier a delete names and a clone carries, the text, the instant the message was sent, and the window's bounds only where the message's window names them."
+      },
+      "post": {
+        "summary": "Send the message to the listeners' screens",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSendReply"
+                }
+              }
+            },
+            "description": "The message is held for the listeners, carrying the identifier it was assigned."
+          },
+          "400": {
+            "description": "The send was refused: no text, or a window that cannot carry a message."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "No valid session token in the Authorization header."
+          },
+          "405": {
+            "description": "Method not answered by this endpoint."
+          }
+        },
+        "description": "Hold the submitted message for the listeners' screens. The server saves every message in its store, so a restart loses none: a message with no window goes at once, and a message with a window waits for its opening, messages reaching the screens one at a time in the order their windows open. The listeners receive the message as the MSG frame of the listener protocol. The text is trimmed of surrounding spaces and capped at 1000 characters; the window bounds are optional instants, and a bound the server cannot read is no bound."
+      }
+    },
+    "/api/admin/message/{messageId}": {
+      "delete": {
+        "summary": "Delete one message the section's list names",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The message is removed: a scheduled delivery is cancelled, and the message is neither pushed nor pulled again."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "No valid session token in the Authorization header."
+          },
+          "404": {
+            "description": "The server holds no message under that identifier."
+          },
+          "405": {
+            "description": "Method not answered by this endpoint."
+          },
+          "417": {
+            "description": "Persistence failure"
+          }
+        },
+        "description": "Remove the message the identifier names, by the identifier the send was answered with. An identifier the server does not hold — one long gone, or one the path does not even carry as a number — is answered with not-found rather than a pretended removal."
+      }
+    },
     "/api/admin/user-add": {
       "post": {
         "summary": "Add an access user",
@@ -2774,6 +2877,78 @@
           }
         }
       },
+      "MessageListReply": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "description": "Every message the server holds, newest send first, upcoming and past alike; the groups the section's list draws are derived from the rows' window instants.",
+            "items": {
+              "$ref": "#/components/schemas/MessageListEntry"
+            }
+          }
+        }
+      },
+      "MessageListEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The identifier the send was answered with: what a delete names, and what a clone carries back into the send form."
+          },
+          "text": {
+            "type": "string",
+            "description": "The message text, as it was sent."
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The instant the message was sent, RFC 3339."
+          },
+          "notBefore": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The instant the message's window opens, when it names one. Absent for a message that shows at once, rather than a zeroed instant."
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The instant the message's window closes, when it names one. Absent for a message that never stops showing, rather than a zeroed instant."
+          }
+        }
+      },
+      "MessageRequest": {
+        "type": "object",
+        "description": "The message the administrator's page submits. The window bounds are optional: a field left empty carries no bound on that side.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The message text. It is trimmed of surrounding spaces and capped at 1000 characters; a message with no text is refused."
+          },
+          "notBefore": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The instant, RFC 3339, before which the message is held back. Absent or unreadable: no lower bound."
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The instant, RFC 3339, after which the message stops being current. Absent or unreadable: no upper bound."
+          }
+        }
+      },
+      "MessageSendReply": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The identifier the message was assigned: strictly increasing, and what a listener acknowledges and stores as its cursor."
+          }
+        }
+      },
       "CallsSearchRequest": {
         "type": "object",
         "description": "The filters a call history search is asked with. Every field is optional; a field this server cannot read is left out of the echo it answers with.",
@@ -3149,6 +3324,13 @@
           "LFM": {
             "direction": "client → server, server → client",
             "summary": "Say which systems and talkgroups this listener wants live, and ack it."
+          },
+          "MSG": {
+            "direction": "client → server, server → client",
+            "summary": "Carry the operator's message to the listeners' screens.",
+            "pull": "[\"MSG\", cursor] — the client sends the identifier of the last message it acknowledged when it becomes a listener. The server answers with the first message in delivery order that is deliverable for the cursor and whose window is open, as [\"MSG\", {id, text, notBefore}]; a message whose window has not opened is not answered. A session without an access code is answered with the access-code request.",
+            "push": "[\"MSG\", {id, text, notBefore}] — the server pushes a message the moment its window opens: to every session on an open server, and on a restricted one only to sessions holding an access code. The server keeps every message it holds in its store, and the messages reach the screens one at a time, in the order their windows open; a message with no window goes at once.",
+            "additive": "The command is additive: a client that does not know MSG leaves it unhandled and the connection stays open."
           },
           "VER": {
             "direction": "server → client",

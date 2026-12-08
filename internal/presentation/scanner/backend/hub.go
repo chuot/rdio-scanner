@@ -330,6 +330,31 @@ func (hub *Hub) BroadcastConfig(cfg ports.ConfigSnapshot) {
 	}
 }
 
+// BroadcastMessage delivers the operator's message to every listener it is allowed to reach. On a
+// server that requires access codes, only the sessions holding an access are told: a message has no
+// scope to match a call against, so holding an access is the whole test.
+func (hub *Hub) BroadcastMessage(message domain.Message) {
+	settings := hub.settings.Settings()
+
+	hub.mutex.Lock()
+
+	targets := make([]*listener, 0, len(hub.listens))
+
+	for _, session := range hub.listens {
+		if settings.Restricted && !session.granted {
+			continue
+		}
+
+		targets = append(targets, session)
+	}
+
+	hub.mutex.Unlock()
+
+	for _, session := range targets {
+		hub.deliver(session, delivery{frame: Message{Command: CommandMessage, Payload: dto.NewMessagePayload(message)}})
+	}
+}
+
 // SetLivefeed replaces a session's live-watch selection.
 func (hub *Hub) SetLivefeed(clientID string, livefeed domain.Livefeed) {
 	hub.mutex.Lock()

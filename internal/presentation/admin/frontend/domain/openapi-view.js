@@ -6,6 +6,7 @@ const GROUPS = [
   { title: 'Authentication', icon: 'vpn_key', match: (path) => path === '/api/admin/login' || path === '/api/admin/logout' },
   { title: 'Config', icon: 'tune', match: (path) => path.startsWith('/api/admin/config') },
   { title: 'Alerts', icon: 'notifications', match: (path) => path.startsWith('/api/admin/alerts') },
+  { title: 'Messages', icon: 'chat', match: (path) => path === '/api/admin/message' || path === '/api/admin/message/{messageId}' },
   { title: 'Status', icon: 'speed', match: (path) => path === '/api/admin/status' },
   { title: 'Logs', icon: 'article', match: (path) => path === '/api/admin/logs' },
   { title: 'Calls', icon: 'radio', match: (path) => path.startsWith('/api/calls') },

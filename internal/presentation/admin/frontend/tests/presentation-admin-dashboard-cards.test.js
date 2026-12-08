@@ -460,18 +460,26 @@ test('the log health card names the parts of the server that wrote the log', () 
   el.disconnectedCallback();
 });
 
-// the dashboard is a read, not a form: it saves nothing, no field-like controls
-test('the dashboard saves nothing and asks for nothing', () => {
+// the reading saves nothing: the message left the dashboard for its own section,
+// so the dashboard carries no form and no control that edits anything
+test('the dashboard carries no form and no editing control', () => {
   const el = openDashboard();
 
-  const editable = findAll(el, (node) => ['input', 'select', 'textarea'].includes(node.tag));
+  // the cleanup runs even while this test is red: a dashboard left connected
+  // keeps reading under the test that follows
+  try {
+    const forms = findAll(el, (node) => node.tag === 'form');
 
-  assert.equal(editable.length, 0, `the dashboard carries ${editable.length} control(s) that edit something`);
+    assert.equal(forms.length, 0, `the dashboard carries ${forms.length} form(s), want none: the message has its own section`);
 
-  assert.equal(findAll(el, (node) => node.classList?.contains('rdio-admin-save-bar')).length, 0, 'the dashboard carries a save bar');
-  assert.equal(findAll(el, (node) => node.tag === 'form').length, 0, 'the dashboard carries a form');
+    const editing = findAll(el, (node) => ['input', 'select', 'textarea'].includes(node.tag));
 
-  el.disconnectedCallback();
+    assert.equal(editing.length, 0, `the dashboard carries ${editing.length} editing control(s), want none`);
+
+    assert.equal(findAll(el, (node) => node.classList?.contains('rdio-admin-save-bar')).length, 0, 'the dashboard carries a save bar');
+  } finally {
+    el.disconnectedCallback();
+  }
 });
 
 // on a refused read the held numbers are not shown beside it

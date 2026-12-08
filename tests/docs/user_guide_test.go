@@ -1090,9 +1090,8 @@ func TestEveryQuotedNameIsPrintedByTheApplication(t *testing.T) {
 }
 
 // The reader is told about every control the control bar carries, by the name
-// the bar prints, and about the panels, the fullscreen control, the light's
-// own name, and the prompt the page puts up when the reader leaves with the
-// feed on.
+// the bar prints, and about the panels, the light's own name, and the prompt
+// the page puts up when the reader leaves with the feed on.
 func TestTheGuideCarriesThePageAndItsChrome(t *testing.T) {
 	body := userGuidePath(t)
 	text := userGuideSpokenText(t, body)
@@ -1100,7 +1099,6 @@ func TestTheGuideCarriesThePageAndItsChrome(t *testing.T) {
 	requireUserGuideFacts(t, text,
 		"LIVE FEED", "HOLD SYS", "HOLD TG", "REPLAY LAST", "SKIP NEXT", "AVOID", "SEARCH CALL", "PAUSE", "SELECT TG",
 		"Search", "Close search panel", "Select", "Close select panel",
-		"Fullscreen", "Exit fullscreen",
 		"Server status",
 		"Live Feed is ON, do you really want to leave?",
 	)
@@ -1382,4 +1380,49 @@ func TestTheGuideCarriesThePhoneAndUpdateFacts(t *testing.T) {
 		"No", "Yes",
 		"For further assistance please contact",
 	)
+}
+
+// The operator's message arrives as a dialog the listener answers, and the screen chapter says
+// what the dialog does while it waits: the audio keeps playing, one OK retires the message on
+// the device that answered it, and a second message replaces the one on screen rather than
+// piling beside it. The chapter also says the queue's shape — messages reach the screen one at
+// a time, in the order their windows open — so a reader waiting on a scheduled message knows
+// it is coming, not lost. The names the dialog carries are quoted as the listener page prints
+// them, and the quick reference's message table names the dialog beside the other messages the
+// page puts up, for the reader who goes straight to the back of the guide.
+func TestTheGuideCarriesTheMessageDialog(t *testing.T) {
+	body := userGuidePath(t)
+	text := userGuideSpokenText(t, body)
+
+	requireUserGuideFacts(t, text, "Message", "OK")
+
+	source := repoFile(t, "internal/presentation/scanner/frontend/presentation/listener/rdio-app.js")
+
+	for _, name := range []string{`'Message'`, `'OK'`} {
+		if !strings.Contains(source, name) {
+			t.Errorf("the listener page no longer carries %s, which the guide names as what the dialog says", name)
+		}
+	}
+
+	chapter := userGuideSpokenText(t, userGuideChapter(t, body, "ch-06-the-screen"))
+
+	for _, claim := range []string{
+		"dialog named Message",
+		"audio keeps playing",
+		"until you answer it",
+		"does not come back on this device",
+		"replaces the text of the one on screen",
+		"one at a time",
+		"in order",
+	} {
+		if !strings.Contains(chapter, claim) {
+			t.Errorf("the guide's screen chapter never says %q, so the dialog reads as one that interrupts the page instead of waiting through it, or the queue reads as one that piles up", claim)
+		}
+	}
+
+	glossary := userGuideSpokenText(t, userGuideChapter(t, body, "ch-12-quick-reference"))
+
+	if !strings.Contains(glossary, "A message from your operator") {
+		t.Errorf("the quick reference's message table carries no row for the operator's message, so a reader who goes straight to the back of the guide never meets the dialog")
+	}
 }

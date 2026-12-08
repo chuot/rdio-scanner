@@ -569,3 +569,54 @@ func TestTheVersionEightEntrySaysWhatTheKeyReaches(t *testing.T) {
 		}
 	}
 }
+
+// The message is a listening-page change at both ends, and the entry says so on one line: the
+// section the administrator writes — with the list of what the server holds, the clone and the
+// delete on each row, and the queue that shows messages one at a time in the order their windows
+// open — the dialog the listener answers, and the two facts an operator needs before sending: the
+// server saves every message in its store, and a device that answered does not see it again.
+func TestTheVersionEightEntrySaysTheMessageWaitsUntilTheListenerAnswers(t *testing.T) {
+	section := versionEightSection(t)
+
+	const group = "The listening page"
+
+	entries := regexp.MustCompile(`(?m)^- .*`).FindAllString(versionEightGroup(t, section, group), -1)
+
+	found := 0
+
+	for _, entry := range entries {
+		lowered := strings.ToLower(entry)
+
+		if !strings.Contains(lowered, "message") {
+			continue
+		}
+
+		found++
+
+		for _, phrase := range []string{
+			"message section",
+			"upcoming",
+			"past",
+			"clone",
+			"delete",
+			"one at a time",
+			"in the order their windows open",
+			"restart loses none",
+			"dialog titled `Message`",
+			"answers `OK`",
+			"audio keeps playing",
+			"does not come back on that device",
+			"chapter 8",
+			"chapter 6",
+		} {
+			if !strings.Contains(lowered, strings.ToLower(phrase)) {
+				t.Errorf("the group %q does not state %q on the line that names the message: %q",
+					group, phrase, strings.TrimSpace(entry))
+			}
+		}
+	}
+
+	if found != 1 {
+		t.Errorf("%d entries of the group %q name a message: one line says what the operator's send does at both ends, not one line per end", found, group)
+	}
+}

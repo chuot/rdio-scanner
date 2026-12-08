@@ -1454,3 +1454,70 @@ func (maintenance *Maintenance) ReadMigrationDamage(ctx context.Context) (ports.
 
 	return maintenance.Report, nil
 }
+
+// Messages is an in-memory message repository. It behaves like the persistence adapter on the
+// rules that matter: every save is a row, the list reads newest send first with ties broken by
+// identifier, a delete removes the row for good and reports whether one went, and the highest
+// identifier reads back what was saved.
+type Messages struct {
+	// Stored is the messages, keyed by identifier. Tests may seed it directly.
+	Stored map[int64]domain.Message
+}
+
+var _ ports.MessageRepository = (*Messages)(nil)
+
+// NewMessages returns a repository with no messages.
+func NewMessages() *Messages {
+	return &Messages{Stored: map[int64]domain.Message{}}
+}
+
+// SaveMessage writes one message.
+func (messages *Messages) SaveMessage(_ context.Context, message domain.Message) error {
+	messages.Stored[message.ID] = message
+
+	return nil
+}
+
+// AllMessages reads every message, newest send first — the order the persistence adapter reads
+// in, so a use case tested here is tested against the order it will meet.
+func (messages *Messages) AllMessages(_ context.Context) ([]domain.Message, error) {
+	listed := make([]domain.Message, 0, len(messages.Stored))
+
+	for _, message := range messages.Stored {
+		listed = append(listed, message)
+	}
+
+	sort.Slice(listed, func(i, j int) bool {
+		if !listed[i].SentAt.Equal(listed[j].SentAt) {
+			return listed[i].SentAt.After(listed[j].SentAt)
+		}
+
+		return listed[i].ID > listed[j].ID
+	})
+
+	return listed, nil
+}
+
+// DeleteMessage removes one message for good and reports whether a row went.
+func (messages *Messages) DeleteMessage(_ context.Context, id int64) (bool, error) {
+	if _, ok := messages.Stored[id]; !ok {
+		return false, nil
+	}
+
+	delete(messages.Stored, id)
+
+	return true, nil
+}
+
+// HighestMessageID reads the largest identifier stored, or zero with none stored.
+func (messages *Messages) HighestMessageID(_ context.Context) (int64, error) {
+	highest := int64(0)
+
+	for id := range messages.Stored {
+		if id > highest {
+			highest = id
+		}
+	}
+
+	return highest, nil
+}

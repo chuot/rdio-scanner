@@ -1,7 +1,9 @@
 // rdio-app: listener shell with the status bar, display, controls, the select and search side
-// panels, fullscreen, the beforeunload live-feed guard, and the help and promo features.
+// panels, the double-click fullscreen, the beforeunload live-feed guard, and the help and promo
+// features.
 
 import { getAppContext } from '../../application/context.js';
+import { openDialog } from '../../../../common/frontend/presentation/ui/primitives.js';
 import { showHelp } from './rdio-help.js';
 import { schedulePromo } from './rdio-promo.js';
 
@@ -47,11 +49,6 @@ class RdioApp extends HTMLElement {
               <i class="material-icons">help_center</i>
             </button>
           </div>
-          <div class="rdio-fullscreen">
-            <button type="button" aria-label="Fullscreen" aria-pressed="false">
-              <i class="material-icons" aria-hidden="true">fullscreen</i>
-            </button>
-          </div>
         </section>
       </main>
     `;
@@ -77,19 +74,13 @@ class RdioApp extends HTMLElement {
       panel.querySelector('.panel-close').addEventListener('click', () => this.closePanel(panel));
     }
 
+    // the display fills the screen on a double-click, and a second
+    // double-click brings the page back; that gesture is the whole
+    // route in and out.
     display.addEventListener('dblclick', () => this.toggleFullscreen());
 
     this.helpButton = this.querySelector('.rdio-help button');
     this.helpButton.addEventListener('click', () => showHelp(store.getState().config?.email));
-
-    // the keyboard's route into the display's double-click fullscreen:
-    // the gesture has no keyboard equivalent.
-    this.fullscreenButton = this.querySelector('.rdio-fullscreen button');
-    this.fullscreenButton.addEventListener('click', () => this.toggleFullscreen());
-
-    this.fullscreenChangeHandler = () => this.renderFullscreen();
-    document.addEventListener('fullscreenchange', this.fullscreenChangeHandler);
-    this.renderFullscreen();
 
     this.beforeUnloadHandler = (event) => {
       if (store.getState().livefeedMode !== 'offline') {
@@ -103,13 +94,15 @@ class RdioApp extends HTMLElement {
     this.unsubscribe = store.subscribe(['config'], () => this.renderHelp());
     this.renderHelp();
 
+    this.unsubscribeMessage = store.subscribe(['message', 'messageSeq'], () => this.renderMessage());
+
     schedulePromo();
   }
 
   disconnectedCallback() {
     this.unsubscribe?.();
+    this.unsubscribeMessage?.();
     window.removeEventListener('beforeunload', this.beforeUnloadHandler);
-    document.removeEventListener('fullscreenchange', this.fullscreenChangeHandler);
   }
 
   openPanel(name) {
@@ -181,6 +174,39 @@ class RdioApp extends HTMLElement {
     this.querySelector('.rdio-help').hidden = !getAppContext().store.getState().config?.email;
   }
 
+  // The operator's message, shown as a dialog that leaves the audio playing: one
+  // acknowledgment takes it down and keeps its identifier as the device's cursor,
+  // so the same message does not come back on this device. A message that arrives
+  // while one is on screen replaces its text rather than opening a second dialog
+  // beside it.
+  renderMessage() {
+    const message = getAppContext().store.getState().message;
+
+    if (!message) return;
+
+    const open = document.querySelector('rdio-dialog[aria-label="Message"]');
+
+    if (open) {
+      const paragraph = open.querySelector('.rdio-dialog-body p');
+
+      if (paragraph) {
+        paragraph.textContent = message.text;
+
+        return;
+      }
+    }
+
+    const content = document.createElement('p');
+
+    content.textContent = message.text;
+
+    openDialog({
+      title: 'Message',
+      content,
+      actions: [{ label: 'OK', onClick: () => getAppContext().useCases.acknowledgeMessage() }],
+    });
+  }
+
   toggleFullscreen() {
     const el = document.documentElement;
 
@@ -191,23 +217,6 @@ class RdioApp extends HTMLElement {
     } else {
       (el.requestFullscreen ?? el.mozRequestFullScreen ?? el.msRequestFullscreen ?? el.webkitRequestFullscreen)?.call(el);
     }
-  }
-
-  // the control names the move it will make, not the state it sits in:
-  // pressed says where the page is.
-  renderFullscreen() {
-    const button = this.fullscreenButton;
-
-    if (!button) return;
-
-    const active = !!document.fullscreenElement;
-
-    button.setAttribute('aria-pressed', String(active));
-    button.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Fullscreen');
-
-    const glyph = button.querySelector('i');
-
-    if (glyph) glyph.textContent = active ? 'fullscreen_exit' : 'fullscreen';
   }
 }
 

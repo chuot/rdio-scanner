@@ -133,7 +133,7 @@ describe('application/listener-use-cases — CFG boot sequence', () => {
         socket.inject('CFG', cfgPayload);
 
         assert.equal(useCases.livefeedMode, 'offline');
-        assert.equal(socket.sent.length, 0);
+        assert.deepEqual(socket.sent, [['MSG', 0, undefined]], 'the configuration that made this connection a listener did not ask for its unread messages');
         assert.equal(useCases.livefeedMap[10][100].active, false);
         assert.equal(useCases.livefeedMap[20][200].active, true);
     });

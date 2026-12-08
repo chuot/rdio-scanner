@@ -1,5 +1,5 @@
-// rdio-admin-dashboard: read of the server, not a form: no store slice,
-// GET /api/admin/status on its own interval; this file only renders.
+// rdio-admin-dashboard: the reading of the server. GET /api/admin/status on its own
+// interval feeds the reading; the cards say what the server answered. No store slice.
 
 import { getAdminContext } from '../../application/admin-context.js';
 import {

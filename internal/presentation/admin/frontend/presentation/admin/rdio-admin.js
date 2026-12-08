@@ -8,6 +8,7 @@ import './rdio-admin-login.js';
 import './rdio-admin-access.js';
 import './rdio-admin-apikeys.js';
 import './rdio-admin-dashboard.js';
+import './rdio-admin-message.js';
 import './rdio-admin-dirwatch.js';
 import './rdio-admin-downstreams.js';
 import './rdio-admin-groups.js';
@@ -25,6 +26,7 @@ import './rdio-admin-units.js';
 // labels.
 const SECTIONS = [
   { name: 'dashboard', label: 'Dashboard', icon: 'speed' },
+  { name: 'message', label: 'Message', icon: 'chat' },
   { name: 'systems', label: 'Systems', icon: 'settings' },
   { name: 'sites', label: 'Sites', icon: 'place' },
   { name: 'talkgroups', label: 'Talkgroups', icon: 'group_work' },
