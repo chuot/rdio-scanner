@@ -15,7 +15,11 @@
 
 package dto
 
-import "rdio-scanner/internal/domain"
+import (
+	"time"
+
+	"rdio-scanner/internal/domain"
+)
 
 // MessagePayload is the operator's message as the listener protocol carries it, in a push and in a
 // pull's answer: the identifier a listener acknowledges and stores as its cursor, the text it
@@ -48,4 +52,40 @@ func NewMessagePayload(message domain.Message) MessagePayload {
 // identifier.
 type MessageSendReply struct {
 	ID int64 `json:"id"`
+}
+
+// MessageListEntry is one row of the operator's list: everything a row is drawn from — the
+// identifier a delete names and a clone carries, the text, the instant the message was sent, and
+// the window's bounds where it names them. A bound the message does not name is absent rather than
+// a zeroed instant, the way the frame's window opening is absent for an immediate message.
+type MessageListEntry struct {
+	ID        int64      `json:"id"`
+	Text      string     `json:"text"`
+	SentAt    time.Time  `json:"sentAt"`
+	NotBefore *time.Time `json:"notBefore,omitempty"`
+	NotAfter  *time.Time `json:"notAfter,omitempty"`
+}
+
+// NewMessageListEntry converts a stored message into its row of the operator's list, naming the
+// window's bounds only where the message's window has them.
+func NewMessageListEntry(message domain.Message) MessageListEntry {
+	entry := MessageListEntry{ID: message.ID, Text: message.Text, SentAt: message.SentAt}
+
+	if !message.NotBefore.IsZero() {
+		opening := message.NotBefore
+		entry.NotBefore = &opening
+	}
+
+	if !message.NotAfter.IsZero() {
+		closing := message.NotAfter
+		entry.NotAfter = &closing
+	}
+
+	return entry
+}
+
+// MessageListReply is what the list is answered with: every message the server holds, newest send
+// first, upcoming and past alike — the groups the reader derives from the rows' window instants.
+type MessageListReply struct {
+	Messages []MessageListEntry `json:"messages"`
 }

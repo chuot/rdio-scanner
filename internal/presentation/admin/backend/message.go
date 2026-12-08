@@ -17,6 +17,7 @@ package backend
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"rdio-scanner/internal/application"
@@ -24,10 +25,11 @@ import (
 	"rdio-scanner/internal/presentation/common/upgrade"
 )
 
-// Message carries the operator's message to the listeners' screens. The endpoint holds no rule
-// of its own — an upgrade request is refused the way any method it does not answer is, before
-// the credential is looked at; the session is asked before the method, as the MCP settings ask
-// it; and what was submitted is handed to the send command that owns the text and the window.
+// Message carries the operator's message to the listeners' screens, and answers the list the
+// section's rows are built from. The endpoint holds no rule of its own — an upgrade request is
+// refused the way any method it does not answer is, before the credential is looked at; the
+// session is asked before the method, as the MCP settings ask it; a send is handed to the command
+// that owns the text and the window, and the list to the query that reads the table.
 func (admin *Admin) Message(w http.ResponseWriter, r *http.Request) {
 	if upgrade.Wanted(r) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -42,12 +44,81 @@ func (admin *Admin) Message(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch r.Method {
+	case http.MethodGet:
+		admin.listMessages(w, r)
+
 	case http.MethodPost:
 		admin.sendMessage(r, w)
 
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+// MessageDelete removes one message the section's list names, by the identifier the send was
+// answered with. An identifier the server does not hold — one long gone, or one the path does not
+// even carry as a number — is answered with not-found rather than pretending a removal, and a
+// delete without a session is refused at the door, the way the send is.
+func (admin *Admin) MessageDelete(w http.ResponseWriter, r *http.Request) {
+	if upgrade.Wanted(r) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+
+		return
+	}
+
+	if !admin.sessionIsOpen(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+
+		return
+	}
+
+	if r.Method != http.MethodDelete {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+
+		return
+	}
+
+	id, err := strconv.ParseInt(r.PathValue("messageId"), 10, 64)
+	if err != nil || id <= 0 {
+		w.WriteHeader(http.StatusNotFound)
+
+		return
+	}
+
+	result, err := admin.messageDelete.Handle(r.Context(), application.DeleteMessageCommand{ID: id})
+	if err != nil {
+		w.WriteHeader(http.StatusExpectationFailed)
+
+		return
+	}
+
+	if !result.Removed {
+		w.WriteHeader(http.StatusNotFound)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// listMessages answers with every message the server holds, newest send first: the rows carry the
+// window's bounds only where the message's window names them, so a reader never has to tell a
+// zeroed instant apart from no bound at all.
+func (admin *Admin) listMessages(w http.ResponseWriter, r *http.Request) {
+	messages, err := admin.messageList.Handle(r.Context(), application.ListMessagesQuery{})
+	if err != nil {
+		w.WriteHeader(http.StatusExpectationFailed)
+
+		return
+	}
+
+	entries := make([]dto.MessageListEntry, 0, len(messages))
+
+	for _, message := range messages {
+		entries = append(entries, dto.NewMessageListEntry(message))
+	}
+
+	writeJSON(w, dto.MessageListReply{Messages: entries})
 }
 
 // sendMessage answers an accepted send with the identifier it was assigned, and a refused one —

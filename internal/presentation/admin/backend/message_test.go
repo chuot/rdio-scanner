@@ -17,6 +17,7 @@ package backend
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -172,5 +173,264 @@ func TestASendWithAFutureOpeningIsHeldUntilItsWindowOpens(t *testing.T) {
 
 	if delivered := fixture.hub.DeliveredMessages["listener-1"]; len(delivered) != 1 {
 		t.Errorf("the window opening delivered %d messages, want the held one", len(delivered))
+	}
+}
+
+// The list the section's rows are built from: session-gated like the send, answered with every
+// message the server holds — identifier, text, window, send instant — newest send first, and the
+// bounds a message does not name are absent rather than zeroed.
+func TestTheListAnswersEveryMessageTheServerHolds(t *testing.T) {
+	fixture := newAdminFixture()
+
+	immediate := fixture.serve(adminRequest{
+		body:   `{"text":"Maintenance tonight"}`,
+		method: http.MethodPost,
+		path:   "/api/admin/message",
+		token:  captureToken,
+	})
+
+	if immediate.Code != http.StatusOK {
+		t.Fatalf("the immediate send was answered with %d, want %d", immediate.Code, http.StatusOK)
+	}
+
+	scheduled := fixture.serve(adminRequest{
+		body:   `{"text":"Nightly test","notBefore":"2026-05-11T10:00:00Z","notAfter":"2026-05-11T12:00:00Z"}`,
+		method: http.MethodPost,
+		path:   "/api/admin/message",
+		token:  captureToken,
+	})
+
+	if scheduled.Code != http.StatusOK {
+		t.Fatalf("the scheduled send was answered with %d, want %d", scheduled.Code, http.StatusOK)
+	}
+
+	var sent struct {
+		ID int64 `json:"id"`
+	}
+
+	if err := json.Unmarshal(immediate.Body.Bytes(), &sent); err != nil {
+		t.Fatalf("the immediate send's reply does not parse: %v", err)
+	}
+
+	immediateID := sent.ID
+
+	if err := json.Unmarshal(scheduled.Body.Bytes(), &sent); err != nil {
+		t.Fatalf("the scheduled send's reply does not parse: %v", err)
+	}
+
+	scheduledID := sent.ID
+
+	recorder := fixture.serve(adminRequest{
+		method: http.MethodGet,
+		path:   "/api/admin/message",
+		token:  captureToken,
+	})
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the list was answered with %d, want %d", recorder.Code, http.StatusOK)
+	}
+
+	var reply struct {
+		Messages []struct {
+			ID        int64      `json:"id"`
+			Text      string     `json:"text"`
+			SentAt    time.Time  `json:"sentAt"`
+			NotBefore *time.Time `json:"notBefore"`
+			NotAfter  *time.Time `json:"notAfter"`
+		} `json:"messages"`
+	}
+
+	if err := json.Unmarshal(recorder.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("the list does not parse: %v", err)
+	}
+
+	if len(reply.Messages) != 2 {
+		t.Fatalf("the list answered with %d messages, want the two sends", len(reply.Messages))
+	}
+
+	// Newest send first: the scheduled send went second and carries the higher identifier.
+	first := reply.Messages[0]
+
+	if first.ID != scheduledID || first.Text != "Nightly test" {
+		t.Errorf("the list's first row is %+v, want the scheduled send", first)
+	}
+
+	if !first.SentAt.Equal(captureTime) {
+		t.Errorf("the scheduled row's send instant is %v, want %v", first.SentAt, captureTime)
+	}
+
+	if first.NotBefore == nil || !first.NotBefore.Equal(time.Date(2026, 5, 11, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("the scheduled row's opening is %v, want the window's opening", first.NotBefore)
+	}
+
+	if first.NotAfter == nil || !first.NotAfter.Equal(time.Date(2026, 5, 11, 12, 0, 0, 0, time.UTC)) {
+		t.Errorf("the scheduled row's closing is %v, want the window's closing", first.NotAfter)
+	}
+
+	// An immediate message names no bound: the row carries neither field rather than a zeroed
+	// instant the reader would have to tell apart from a real one.
+	second := reply.Messages[1]
+
+	if second.ID != immediateID || second.Text != "Maintenance tonight" {
+		t.Errorf("the list's second row is %+v, want the immediate send", second)
+	}
+
+	if second.NotBefore != nil || second.NotAfter != nil {
+		t.Errorf("the immediate row carries a window it never named: %+v", second)
+	}
+}
+
+// The list asks the session before it reads anything: a list without a session is refused at the
+// door, the way the send is.
+func TestAListWithoutASessionIsRefused(t *testing.T) {
+	fixture := newAdminFixture()
+
+	recorder := fixture.serve(adminRequest{
+		method: http.MethodGet,
+		path:   "/api/admin/message",
+	})
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Errorf("a list without a session was answered with %d, want %d", recorder.Code, http.StatusUnauthorized)
+	}
+}
+
+// A delete removes the message for good and is answered with success; the list afterwards no
+// longer carries it.
+func TestADeleteRemovesTheMessageAndAnswersOK(t *testing.T) {
+	fixture := newAdminFixture()
+
+	sent := fixture.serve(adminRequest{
+		body:   `{"text":"Maintenance tonight"}`,
+		method: http.MethodPost,
+		path:   "/api/admin/message",
+		token:  captureToken,
+	})
+
+	if sent.Code != http.StatusOK {
+		t.Fatalf("the send was answered with %d, want %d", sent.Code, http.StatusOK)
+	}
+
+	var reply struct {
+		ID int64 `json:"id"`
+	}
+
+	if err := json.Unmarshal(sent.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("the send's reply does not parse: %v", err)
+	}
+
+	recorder := fixture.serve(adminRequest{
+		method: http.MethodDelete,
+		path:   fmt.Sprintf("/api/admin/message/%d", reply.ID),
+		token:  captureToken,
+	})
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("the delete was answered with %d, want %d", recorder.Code, http.StatusOK)
+	}
+
+	list := fixture.serve(adminRequest{
+		method: http.MethodGet,
+		path:   "/api/admin/message",
+		token:  captureToken,
+	})
+
+	if list.Code != http.StatusOK {
+		t.Fatalf("the list was answered with %d, want %d", list.Code, http.StatusOK)
+	}
+
+	var listed struct {
+		Messages []struct {
+			ID int64 `json:"id"`
+		} `json:"messages"`
+	}
+
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("the list does not parse: %v", err)
+	}
+
+	if len(listed.Messages) != 0 {
+		t.Errorf("the list still carries %d messages after the delete, want none", len(listed.Messages))
+	}
+}
+
+// A delete asks the session before it removes anything: without one it is refused at the door and
+// the message stays.
+func TestADeleteWithoutASessionIsRefused(t *testing.T) {
+	fixture := newAdminFixture()
+
+	sent := fixture.serve(adminRequest{
+		body:   `{"text":"Maintenance tonight"}`,
+		method: http.MethodPost,
+		path:   "/api/admin/message",
+		token:  captureToken,
+	})
+
+	if sent.Code != http.StatusOK {
+		t.Fatalf("the send was answered with %d, want %d", sent.Code, http.StatusOK)
+	}
+
+	var reply struct {
+		ID int64 `json:"id"`
+	}
+
+	if err := json.Unmarshal(sent.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("the send's reply does not parse: %v", err)
+	}
+
+	recorder := fixture.serve(adminRequest{
+		method: http.MethodDelete,
+		path:   fmt.Sprintf("/api/admin/message/%d", reply.ID),
+	})
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Errorf("a delete without a session was answered with %d, want %d", recorder.Code, http.StatusUnauthorized)
+	}
+
+	list := fixture.serve(adminRequest{
+		method: http.MethodGet,
+		path:   "/api/admin/message",
+		token:  captureToken,
+	})
+
+	if list.Code != http.StatusOK {
+		t.Fatalf("the list was answered with %d, want %d", list.Code, http.StatusOK)
+	}
+
+	var listed struct {
+		Messages []struct {
+			ID int64 `json:"id"`
+		} `json:"messages"`
+	}
+
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("the list does not parse: %v", err)
+	}
+
+	if len(listed.Messages) != 1 {
+		t.Errorf("the refused delete removed %d messages from the list, want the message still held", len(listed.Messages))
+	}
+}
+
+// A delete naming a message the server does not hold — an identifier long gone, or one the path
+// does not even carry as a number — is answered with not-found rather than pretending a removal.
+func TestADeleteOfAMessageTheServerDoesNotHoldIsAnsweredWithNotFound(t *testing.T) {
+	for _, path := range []string{
+		"/api/admin/message/99999999999999",
+		"/api/admin/message/not-a-number",
+		"/api/admin/message/0",
+		"/api/admin/message/-1",
+	} {
+		fixture := newAdminFixture()
+
+		recorder := fixture.serve(adminRequest{
+			method: http.MethodDelete,
+			path:   path,
+			token:  captureToken,
+		})
+
+		if recorder.Code != http.StatusNotFound {
+			t.Errorf("the delete of %s was answered with %d, want %d", path, recorder.Code, http.StatusNotFound)
+		}
 	}
 }

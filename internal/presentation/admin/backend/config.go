@@ -52,6 +52,11 @@ type AdminDeps struct {
 	// command owns what text may say and what window it may carry.
 	Message *application.SendMessageHandler
 
+	// ListMessages reads the messages the server holds for the section's list, newest send
+	// first; DeleteMessage removes the one a row names.
+	ListMessages  *application.ListMessagesHandler
+	DeleteMessage *application.DeleteMessageHandler
+
 	// Configuration saves the whole configuration an administrator submits at once, which is the older
 	// of the two ways the administrator's page saves and the one command-line tooling uses.
 	Configuration *application.UpdateConfigurationHandler
@@ -131,8 +136,11 @@ type Admin struct {
 	logs  ports.LogRepository
 	clock ports.Clock
 
-	// message is the send that hands an operator's message to the listeners' screens.
-	message *application.SendMessageHandler
+	// message is the send that hands an operator's message to the listeners' screens, and the
+	// two reads the section's list and its delete rows answer with.
+	message       *application.SendMessageHandler
+	messageList   *application.ListMessagesHandler
+	messageDelete *application.DeleteMessageHandler
 
 	// trusted is the proxy list the operator named, handed down from Deps.
 	trusted *httpaddr.Trusted
@@ -162,6 +170,8 @@ func NewAdmin(deps AdminDeps) *Admin {
 		logs:                 deps.Logs,
 		clock:                deps.Clock,
 		message:              deps.Message,
+		messageList:          deps.ListMessages,
+		messageDelete:        deps.DeleteMessage,
 		trusted:              deps.Trusted,
 	}
 }
@@ -187,6 +197,7 @@ func (admin *Admin) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/logs", admin.Logs)
 	mux.HandleFunc("/api/admin/logout", admin.Logout)
 	mux.HandleFunc("/api/admin/message", admin.Message)
+	mux.HandleFunc("/api/admin/message/{messageId}", admin.MessageDelete)
 	mux.HandleFunc("/api/admin/mcp", admin.Mcp)
 	mux.HandleFunc("/api/admin/mcp/capabilities", admin.McpCapabilities)
 	mux.HandleFunc("/api/admin/password", admin.Password)
