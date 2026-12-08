@@ -16,6 +16,7 @@
 package backend
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -395,6 +396,120 @@ func TestALiveWatchSelectionIsAnsweredThroughTheEndpoint(t *testing.T) {
 	}
 }
 
+// A pull is answered with the current message, and stays quiet once the cursor has reached it:
+// a message is handed out to a cursor that has not seen it, not to every pull that arrives.
+func TestAPullIsAnsweredWithTheCurrentMessageUntilTheCursorReachesIt(t *testing.T) {
+	f := newBareFixture(t, openSettings)
+
+	w := wiredTo(t, f)
+
+	conn := f.dialEndpoint(t)
+
+	f.send(t, conn, Message{Command: CommandConfig})
+
+	f.expectOn(t, conn)
+
+	sent, err := application.NewSendMessageHandler(w.messages).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"})
+	if err != nil {
+		t.Fatalf("the send was refused: %v", err)
+	}
+
+	// The send reaches the listener at once, before it ever pulls.
+	if frame := f.expectOn(t, conn); frame.Command != CommandMessage {
+		t.Fatalf("the send was pushed as %v, want the message", frame.Command)
+	}
+
+	f.send(t, conn, Message{Command: CommandMessage, Payload: float64(0)})
+
+	frame := f.expectOn(t, conn)
+
+	if frame.Command != CommandMessage {
+		t.Fatalf("the pull was answered with %v, want the message", frame.Command)
+	}
+
+	if payload, ok := frame.Payload.(map[string]any); !ok || payload["id"] != float64(sent.ID) || payload["text"] != "Maintenance tonight" {
+		t.Errorf("the pull was answered as %s, want the message that was sent", jsonOf(t, frame.Payload))
+	}
+
+	f.send(t, conn, Message{Command: CommandMessage, Payload: float64(sent.ID)})
+
+	if !f.quietOn(t, conn, 300*time.Millisecond) {
+		t.Error("a pull at the current identifier was answered, want the message held back once the cursor has reached it")
+	}
+}
+
+// A cursor the server cannot read behaves as zero: the pull is still answered with the message.
+func TestAPullWithACursorTheServerCannotReadIsAnsweredAsIfTheCursorWereZero(t *testing.T) {
+	f := newBareFixture(t, openSettings)
+
+	w := wiredTo(t, f)
+
+	conn := f.dialEndpoint(t)
+
+	f.send(t, conn, Message{Command: CommandConfig})
+
+	f.expectOn(t, conn)
+
+	sent, err := application.NewSendMessageHandler(w.messages).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"})
+	if err != nil {
+		t.Fatalf("the send was refused: %v", err)
+	}
+
+	f.expectOn(t, conn)
+
+	for _, payload := range []any{nil, "yesterday", map[string]any{}, float64(-5), 1e21} {
+		f.send(t, conn, Message{Command: CommandMessage, Payload: payload})
+
+		frame := f.expectOn(t, conn)
+
+		if frame.Command != CommandMessage {
+			t.Fatalf("a pull carrying %v was answered with %v, want the message", payload, frame.Command)
+		}
+
+		if value, ok := frame.Payload.(map[string]any); !ok || value["id"] != float64(sent.ID) {
+			t.Errorf("a pull carrying %v was answered as %s, want the message", payload, jsonOf(t, frame.Payload))
+		}
+	}
+}
+
+// On a server that requires an access code the pull rides the same gate as every other command:
+// a session holding no access is asked for its code instead, and a session holding an access is
+// answered with the message — a message has no scope to match, so holding an access is all it takes.
+func TestAPullRidesTheAccessGateOnARestrictedServer(t *testing.T) {
+	f := newBareFixture(t, restrictedSettings)
+
+	w := wiredTo(t, f)
+
+	w.restrict(openAccess())
+
+	conn := f.dialEndpoint(t)
+
+	f.send(t, conn, Message{Command: CommandMessage, Payload: float64(0)})
+
+	if frame := f.expectOn(t, conn); frame.Command != CommandAccessCode {
+		t.Fatalf("a session holding no access was answered with %v, want a request for its access code", frame.Command)
+	}
+
+	f.send(t, conn, Message{Command: CommandAccessCode, Payload: base64.StdEncoding.EncodeToString([]byte("capture-open"))})
+
+	f.expectOn(t, conn)
+
+	if _, err := application.NewSendMessageHandler(w.messages).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"}); err != nil {
+		t.Fatalf("the send was refused: %v", err)
+	}
+
+	// The push reaches the session that holds the access before the pull is answered.
+	if frame := f.expectOn(t, conn); frame.Command != CommandMessage {
+		t.Fatalf("the send was pushed as %v to the session holding an access, want the message", frame.Command)
+	}
+
+	f.send(t, conn, Message{Command: CommandMessage, Payload: float64(0)})
+
+	if frame := f.expectOn(t, conn); frame.Command != CommandMessage {
+		t.Errorf("a session holding an access was answered with %v, want the message", frame.Command)
+	}
+}
+
 // A command the server has no use for is answered with nothing, and is not an error.
 // The next frame's answer arriving proves this one was answered with nothing.
 func TestACommandTheServerDoesNotActOnIsAnsweredWithNothing(t *testing.T) {
@@ -542,6 +657,7 @@ type wiring struct {
 	dirwatches  *fakes.Dirwatches
 	downstreams *fakes.Downstreams
 	groups      *fakes.Groups
+	messages    *application.MessageStore
 	options     *fakes.Options
 	scheduler   *fakes.Scheduler
 	systems     *fakes.Systems
@@ -581,6 +697,8 @@ func wiredTo(t *testing.T, f *fixture) *wiring {
 
 	f.changes.also = []ListenerChanges{debouncer}
 
+	w.messages = application.NewMessageStore(f.hub, w.scheduler, fakes.NewClock(wiredClockTime))
+
 	handler := NewHandler(Deps{
 		Access: application.NewAuthenticateAccessHandler(
 			w.accesses, w.systems, w.groups, w.tags, w.options, f.logs, f.hub, fakes.NewClock(wiredClockTime),
@@ -601,6 +719,7 @@ func wiredTo(t *testing.T, f *fixture) *wiring {
 		Hub:      f.hub,
 		Livefeed: application.NewSetLivefeedHandler(f.hub),
 		Logs:     f.logs,
+		Message:  application.NewGetCurrentMessageHandler(w.messages),
 		Search:   application.NewSearchCallsQueryHandler(w.calls, w.systems, w.groups, w.tags),
 		Settings: f.settings,
 		Version:  "8.0.0",

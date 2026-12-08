@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 
@@ -58,6 +59,10 @@ type Deps struct {
 	// the connections it would not take over.
 	Logs ports.LogRepository
 
+	// Message answers a listener's pull with the message the server currently has, when it has one
+	// the listener has not seen.
+	Message *application.GetCurrentMessageHandler
+
 	// Clock is the server's one clock, which is what every entry this endpoint writes is stamped with.
 	Clock ports.Clock
 
@@ -88,6 +93,7 @@ type Handler struct {
 	hub      *Hub
 	livefeed *application.SetLivefeedHandler
 	logs     ports.LogRepository
+	message  *application.GetCurrentMessageHandler
 	search   *application.SearchCallsQueryHandler
 	settings ServerSettings
 	version  string
@@ -107,6 +113,7 @@ func NewHandler(deps Deps) *Handler {
 		hub:      deps.Hub,
 		livefeed: deps.Livefeed,
 		logs:     deps.Logs,
+		message:  deps.Message,
 		search:   deps.Search,
 		settings: deps.Settings,
 		version:  deps.Version,
@@ -187,6 +194,9 @@ func (handler *Handler) dispatch(ctx context.Context, clientID string, frame Mes
 
 	case CommandLivefeedMap:
 		return handler.setLivefeed(ctx, clientID, frame)
+
+	case CommandMessage:
+		return handler.pullMessage(ctx, clientID, frame)
 	}
 
 	// A command the server has no use for is answered with nothing, and is not a
@@ -252,6 +262,41 @@ func (handler *Handler) fetchCall(ctx context.Context, clientID string, frame Me
 	handler.hub.Send(clientID, Message{
 		Command: CommandCall,
 		Payload: dto.CallPayload{Call: call},
+		Flag:    frame.Flag,
+	})
+
+	return nil
+}
+
+// pullMessage answers a listener's request for the message the server currently has. The cursor —
+// the last identifier the listener acknowledged — arrives as a number or as text; one the server
+// cannot read, a negative one, or one past the range JSON numbers hold exactly behaves as zero,
+// because a cursor is only ever a way of asking for less. The message is answered only when the
+// server holds one, its window is open, and its identifier is above the cursor; otherwise the
+// listener is told nothing.
+func (handler *Handler) pullMessage(ctx context.Context, clientID string, frame Message) error {
+	var cursor int64
+
+	switch v := frame.Payload.(type) {
+	case float64:
+		if v >= 0 && v == math.Trunc(v) && v <= float64(int64(1)<<53) {
+			cursor = int64(v)
+		}
+
+	case string:
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			cursor = n
+		}
+	}
+
+	message, ok := handler.message.Handle(ctx, application.GetCurrentMessageQuery{Cursor: cursor})
+	if !ok {
+		return nil
+	}
+
+	handler.hub.Send(clientID, Message{
+		Command: CommandMessage,
+		Payload: dto.MessagePayload{ID: message.ID, Text: message.Text},
 		Flag:    frame.Flag,
 	})
 

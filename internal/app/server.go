@@ -551,6 +551,11 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Password:   application.NewChangeAdminPasswordHandler(options, credentials, credentials, s.logs, s.clock),
 	})
 
+	// The message store is shared by the two surfaces: the administrator's endpoint sends
+	// through it, and the listener endpoint answers pulls from it. One store, one current
+	// message.
+	messages := application.NewMessageStore(hub, s.scheduler, s.clock)
+
 	adminAPI := adminbackend.NewAdmin(adminbackend.AdminDeps{
 		AddUser:              application.NewAddAccessUserHandler(accessUserPorts),
 		Config:               application.NewGetConfigHandler(s.repos),
@@ -601,6 +606,7 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Hub:      hub,
 		Livefeed: application.NewSetLivefeedHandler(hub),
 		Logs:     s.logs,
+		Message:  application.NewGetCurrentMessageHandler(messages),
 		Search:   application.NewSearchCallsQueryHandler(calls, systems, groups, tags),
 		Settings: s.settings,
 		Version:  s.config.Version,
