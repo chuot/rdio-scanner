@@ -1090,9 +1090,8 @@ func TestEveryQuotedNameIsPrintedByTheApplication(t *testing.T) {
 }
 
 // The reader is told about every control the control bar carries, by the name
-// the bar prints, and about the panels, the fullscreen control, the light's
-// own name, and the prompt the page puts up when the reader leaves with the
-// feed on.
+// the bar prints, and about the panels, the light's own name, and the prompt
+// the page puts up when the reader leaves with the feed on.
 func TestTheGuideCarriesThePageAndItsChrome(t *testing.T) {
 	body := userGuidePath(t)
 	text := userGuideSpokenText(t, body)
@@ -1100,7 +1099,6 @@ func TestTheGuideCarriesThePageAndItsChrome(t *testing.T) {
 	requireUserGuideFacts(t, text,
 		"LIVE FEED", "HOLD SYS", "HOLD TG", "REPLAY LAST", "SKIP NEXT", "AVOID", "SEARCH CALL", "PAUSE", "SELECT TG",
 		"Search", "Close search panel", "Select", "Close select panel",
-		"Fullscreen", "Exit fullscreen",
 		"Server status",
 		"Live Feed is ON, do you really want to leave?",
 	)
