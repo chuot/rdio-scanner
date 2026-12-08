@@ -1495,6 +1495,26 @@ rdio-admin .rdio-message-form .field-inline > rdio-form-field {
   flex: 1 1 220px;
 }
 
+/* The send control rides the action row's right end, the way the row's own rules seat
+   a row's actions at its right: the row is the form's last line, and the control sits
+   at the row's right end of it. */
+
+rdio-admin .rdio-message-form .actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* The control is lit while it can send — the switched-on look the log chips and the
+   dashboard's auto-refresh already give a control that is on: the accent fill with the
+   page's own colour as ink, which reads at the size the label carries. The rule
+   outranks the theme's hover, so the fill is the state's and not the pointer's; the
+   disabled dimming under it is the theme's own. */
+
+rdio-admin .rdio-message-form .actions .rdio-button:not(:disabled) {
+  background: var(--rdio-accent);
+  color: var(--rdio-background);
+}
+
 /* The list card stands below the send form: both are the section's cards, so the
    space between them is the space between cards, and the card keeps its own centring. */
 

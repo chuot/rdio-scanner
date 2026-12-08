@@ -50,7 +50,7 @@ class RdioAdminMessage extends HTMLElement {
           </rdio-form-field>
         </div>
         <div class="actions">
-          <button type="submit" class="rdio-button-mini rdio-message-send">Send</button>
+          <button type="submit" class="rdio-button rdio-message-send">Send</button>
         </div>
       </form>
       <div class="rdio-admin-card rdio-message-list"></div>
@@ -60,6 +60,7 @@ class RdioAdminMessage extends HTMLElement {
     this.messageText = this.messageForm.querySelector('textarea[name="text"]');
     this.notBefore = this.messageForm.querySelector('input[name="notBefore"]');
     this.notAfter = this.messageForm.querySelector('input[name="notAfter"]');
+    this.messageSend = this.messageForm.querySelector('button.rdio-message-send');
     this.messageList = this.querySelector('.rdio-message-list');
 
     this.messageForm.addEventListener('submit', (event) => {
@@ -68,9 +69,20 @@ class RdioAdminMessage extends HTMLElement {
       this.sendMessage();
     });
 
+    this.messageText.addEventListener('input', () => this.syncSendControl());
+
     this.messages = [];
 
+    this.syncSendControl();
+
     this.refreshList();
+  }
+
+  // The control's readiness, read from the text field: nothing to send, nothing to do.
+  // Every path that fills or clears the field without typing — a clone, a send answered —
+  // says it again, so the control never stands lit over an empty field.
+  syncSendControl() {
+    this.messageSend.disabled = this.messageText.value === '';
   }
 
   // The list the server holds, read again after a send so the sent message joins it.
@@ -209,6 +221,8 @@ class RdioAdminMessage extends HTMLElement {
     this.notBefore.value = '';
     this.notAfter.value = '';
 
+    this.syncSendControl();
+
     showSnackbar('Message copied to the form');
   }
 
@@ -271,6 +285,7 @@ class RdioAdminMessage extends HTMLElement {
       this.sending = false;
 
       this.setDisabled(false);
+      this.syncSendControl();
     }
   }
 
