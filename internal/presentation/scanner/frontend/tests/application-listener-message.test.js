@@ -228,3 +228,102 @@ describe('application/listener-use-cases — the acknowledgment', () => {
         assert.equal(storage.stored.has(MESSAGE_CURSOR_STORAGE_KEY), false, 'acknowledging nothing wrote a cursor');
     });
 });
+
+describe('application/listener-use-cases — the queue of scheduled messages', () => {
+    it('a scheduled message that arrives while one is on screen waits', () => {
+        const { socket, store } = setup();
+
+        socket.inject('MSG', { id: 5, text: 'on screen' });
+        socket.inject('MSG', { id: 6, text: 'waiting', notBefore: 1765440000000 });
+
+        assert.deepEqual(store.getState().message, { id: 5, text: 'on screen' }, 'the scheduled message took the dialog instead of waiting');
+    });
+
+    it('a scheduled message that arrives with nothing on screen is shown at once', () => {
+        const { socket, store } = setup();
+
+        socket.inject('MSG', { id: 5, text: 'the window opened', notBefore: 1765440000000 });
+
+        assert.deepEqual(store.getState().message, { id: 5, text: 'the window opened' }, 'the scheduled message did not show when its window opened');
+    });
+
+    it('acknowledging shows the next queued message', () => {
+        const { useCases, socket, storage, timers, store } = setup();
+
+        socket.inject('MSG', { id: 5, text: 'first' });
+        socket.inject('MSG', { id: 6, text: 'second', notBefore: 1765440000000 });
+
+        useCases.acknowledgeMessage();
+
+        assert.equal(store.getState().message, null, 'the acknowledged message did not leave the page state');
+
+        timers.fireAll();
+
+        assert.deepEqual(store.getState().message, { id: 6, text: 'second' }, 'acknowledging did not show the queued message');
+        assert.equal(storage.stored.get(MESSAGE_CURSOR_STORAGE_KEY), '5', 'showing the queued message did not keep the acknowledged identifier as the cursor');
+    });
+
+    it('the queue shows in the order the messages arrived', () => {
+        const { useCases, socket, storage, timers, store } = setup();
+
+        socket.inject('MSG', { id: 5, text: 'first' });
+        socket.inject('MSG', { id: 6, text: 'second', notBefore: 1765440000000 });
+        socket.inject('MSG', { id: 7, text: 'third', notBefore: 1765440006000 });
+
+        useCases.acknowledgeMessage();
+        timers.fireAll();
+
+        assert.deepEqual(store.getState().message, { id: 6, text: 'second' }, 'the queue did not show the message that arrived first');
+
+        useCases.acknowledgeMessage();
+        timers.fireAll();
+
+        assert.deepEqual(store.getState().message, { id: 7, text: 'third' }, 'the queue did not show the message that arrived second');
+        assert.equal(storage.stored.get(MESSAGE_CURSOR_STORAGE_KEY), '6', 'the cursor did not follow the queue');
+    });
+
+    it('acknowledging with an empty queue pulls with the new cursor', () => {
+        const { useCases, socket, storage } = setup();
+
+        socket.inject('MSG', { id: 5, text: 'x' });
+
+        useCases.acknowledgeMessage();
+
+        assert.deepEqual(socket.sent, [['MSG', 5, undefined]], 'acknowledging with nothing queued did not pull with the new cursor');
+        assert.equal(storage.stored.get(MESSAGE_CURSOR_STORAGE_KEY), '5', 'the pull did not carry the acknowledged identifier');
+    });
+
+    it('an immediate message still replaces the open dialog instead of joining the queue', () => {
+        const { socket, store } = setup();
+
+        socket.inject('MSG', { id: 5, text: 'first' });
+        socket.inject('MSG', { id: 6, text: 'waiting', notBefore: 1765440000000 });
+        socket.inject('MSG', { id: 7, text: 'now' });
+
+        assert.deepEqual(store.getState().message, { id: 7, text: 'now' }, 'the immediate message did not replace what the page shows');
+    });
+
+    it('a frame whose window opening is not a window opening is ignored', () => {
+        const { socket, store } = setup();
+
+        for (const notBefore of [0, -1, 1.5, 'soon', {}]) {
+            socket.inject('MSG', { id: 5, text: 'x', notBefore });
+        }
+
+        assert.equal(store.getState().message, undefined, 'a frame carrying a window opening that is no window opening changed what the listener shows');
+    });
+
+    it('the message already on screen arriving again re-notifies instead of joining the queue', () => {
+        const { socket, store } = setup();
+
+        let notified = 0;
+
+        store.subscribe(['message', 'messageSeq'], () => { notified += 1; });
+
+        socket.inject('MSG', { id: 5, text: 'x', notBefore: 1765440000000 });
+        socket.inject('MSG', { id: 5, text: 'x', notBefore: 1765440000000 });
+
+        assert.equal(notified, 2, 'the message on screen arriving again did not re-notify');
+        assert.deepEqual(store.getState().message, { id: 5, text: 'x' }, 'the message on screen arriving again changed what the page shows');
+    });
+});

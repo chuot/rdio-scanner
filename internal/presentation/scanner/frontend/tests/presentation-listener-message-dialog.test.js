@@ -111,6 +111,46 @@ function acknowledge() {
     button.click();
 }
 
+// The page's socket as the test answers the server with: the context builds the
+// socket the moment the page first asks for it, and a reading that needs a frame
+// from the server delivers one here, the way a browser would receive it.
+const openedSockets = [];
+
+globalThis.WebSocket = class {
+    constructor(url) {
+        this.url = url;
+        this.sent = [];
+        openedSockets.push(this);
+    }
+
+    send(data) {
+        this.sent.push(data);
+    }
+
+    close() {}
+};
+
+let delivered = false;
+
+function deliver(command, payload) {
+    const socket = openedSockets[openedSockets.length - 1];
+
+    // the first frame opens the connection the way a browser's would: the
+    // adapter hands the page its message handler once the socket is open.
+    if (!delivered) {
+        socket.onopen?.();
+        delivered = true;
+    }
+
+    socket.onmessage?.({ data: JSON.stringify([command, payload]) });
+}
+
+// The advance to the next queued message rides the next turn of the loop, so the
+// dialog the acknowledgment closed makes room for the one that follows.
+function nextTurn() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 describe('the listener message dialog', () => {
     it('a message opens a dialog that names itself and offers one acknowledgment', () => {
         shell();
@@ -170,5 +210,41 @@ describe('the listener message dialog', () => {
 
         assert.equal(messageDialogs().length, 0, 'Escape left the dialog standing');
         assert.equal(window.localStorage.getItem(MESSAGE_CURSOR_STORAGE_KEY), null, 'closing without acknowledging kept a cursor');
+    });
+});
+
+describe('the listener message queue', () => {
+    it('acknowledging shows the next queued message as a new dialog', async () => {
+        shell();
+
+        deliver('MSG', { id: 5, text: 'first' });
+
+        assert.equal(shown().text, 'first', 'the first message did not open its dialog');
+
+        deliver('MSG', { id: 6, text: 'second', notBefore: 1765440000000 });
+
+        assert.equal(shown().text, 'first', 'the scheduled message took the open dialog instead of waiting');
+
+        acknowledge();
+
+        assert.equal(messageDialogs().length, 0, 'the acknowledged message did not leave the page');
+
+        await nextTurn();
+
+        const open = shown();
+
+        assert.equal(open.text, 'second', 'acknowledging did not show the queued message');
+        assert.deepEqual(open.answers, ['OK'], 'the queued message dialog does not offer exactly one OK answer');
+        assert.equal(window.localStorage.getItem(MESSAGE_CURSOR_STORAGE_KEY), '5', 'the queued message did not keep the acknowledged identifier as the cursor');
+    });
+
+    it('an immediate message replaces the open dialog even while one waits', () => {
+        shell();
+
+        deliver('MSG', { id: 5, text: 'first' });
+        deliver('MSG', { id: 6, text: 'waiting', notBefore: 1765440000000 });
+        deliver('MSG', { id: 7, text: 'now' });
+
+        assert.equal(shown().text, 'now', 'the immediate message did not replace what the page shows');
     });
 });
