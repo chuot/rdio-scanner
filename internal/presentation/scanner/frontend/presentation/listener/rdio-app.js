@@ -2,6 +2,7 @@
 // panels, fullscreen, the beforeunload live-feed guard, and the help and promo features.
 
 import { getAppContext } from '../../application/context.js';
+import { openDialog } from '../../../../common/frontend/presentation/ui/primitives.js';
 import { showHelp } from './rdio-help.js';
 import { schedulePromo } from './rdio-promo.js';
 
@@ -103,11 +104,14 @@ class RdioApp extends HTMLElement {
     this.unsubscribe = store.subscribe(['config'], () => this.renderHelp());
     this.renderHelp();
 
+    this.unsubscribeMessage = store.subscribe(['message', 'messageSeq'], () => this.renderMessage());
+
     schedulePromo();
   }
 
   disconnectedCallback() {
     this.unsubscribe?.();
+    this.unsubscribeMessage?.();
     window.removeEventListener('beforeunload', this.beforeUnloadHandler);
     document.removeEventListener('fullscreenchange', this.fullscreenChangeHandler);
   }
@@ -179,6 +183,39 @@ class RdioApp extends HTMLElement {
   renderHelp() {
     // the help button only appears when the server config carries a contact email.
     this.querySelector('.rdio-help').hidden = !getAppContext().store.getState().config?.email;
+  }
+
+  // The operator's message, shown as a dialog that leaves the audio playing: one
+  // acknowledgment takes it down and keeps its identifier as the device's cursor,
+  // so the same message does not come back on this device. A message that arrives
+  // while one is on screen replaces its text rather than opening a second dialog
+  // beside it.
+  renderMessage() {
+    const message = getAppContext().store.getState().message;
+
+    if (!message) return;
+
+    const open = document.querySelector('rdio-dialog[aria-label="Message"]');
+
+    if (open) {
+      const paragraph = open.querySelector('.rdio-dialog-body p');
+
+      if (paragraph) {
+        paragraph.textContent = message.text;
+
+        return;
+      }
+    }
+
+    const content = document.createElement('p');
+
+    content.textContent = message.text;
+
+    openDialog({
+      title: 'Message',
+      content,
+      actions: [{ label: 'OK', onClick: () => getAppContext().useCases.acknowledgeMessage() }],
+    });
   }
 
   toggleFullscreen() {
