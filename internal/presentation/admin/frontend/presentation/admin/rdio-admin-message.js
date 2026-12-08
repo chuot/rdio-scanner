@@ -169,18 +169,23 @@ class RdioAdminMessage extends HTMLElement {
       top.append(when);
     }
 
+    // The two actions ride the row as the icon buttons the other sections carry —
+    // the api keys' copy and the tools' delete — each naming its action for a
+    // screen reader, the icon itself hidden from it.
     const clone = document.createElement('button');
 
     clone.type = 'button';
-    clone.className = 'rdio-button-mini';
-    clone.textContent = 'Clone';
+    clone.className = 'rdio-icon-button';
+    clone.setAttribute('aria-label', 'Clone message');
+    clone.innerHTML = '<i class="material-icons" aria-hidden="true">content_copy</i>';
     clone.addEventListener('click', () => this.cloneMessage(message));
 
     const remove = document.createElement('button');
 
     remove.type = 'button';
-    remove.className = 'rdio-button-mini delete warn';
-    remove.textContent = 'Delete';
+    remove.className = 'rdio-icon-button';
+    remove.setAttribute('aria-label', 'Delete message');
+    remove.innerHTML = '<i class="material-icons" aria-hidden="true">delete</i>';
     remove.addEventListener('click', () => this.removeMessage(message));
 
     top.append(clone, remove);

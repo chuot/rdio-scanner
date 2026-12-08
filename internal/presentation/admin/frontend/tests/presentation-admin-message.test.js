@@ -165,7 +165,13 @@ function row(el, messageId) {
 }
 
 function button(held, label) {
-  return findAll(held, (node) => node.tag === 'button' && node.textContent.trim() === label)[0] ?? null;
+  return findAll(held, (node) => node.tag === 'button' && node.getAttribute('aria-label') === label)[0] ?? null;
+}
+
+// the two icon buttons the other sections' rows carry: a material icon inside an
+// rdio-icon-button, with the name on the aria-label for what screen readers say
+function iconButtons(el) {
+  return findAll(el, (node) => node.tag === 'button' && node.classList?.contains('rdio-icon-button'));
 }
 
 function press(node) {
@@ -336,8 +342,43 @@ test('the section lists the messages the server holds in upcoming and past group
   listReply = { status: 200, body: { messages: [] } };
 });
 
+test('each row carries clone and delete as the icon buttons the other sections use', async () => {
+  listReply = { status: 200, body: listOfMessages() };
+
+  const el = openMessage();
+
+  await settle();
+
+  // every row holds exactly two icon buttons, each naming its action through its
+  // aria-label, each drawing a material icon the way the api-key and tools rows do
+  for (const messageId of ['1', '2', '3', '4', '5']) {
+    const held = iconButtons(row(el, messageId));
+
+    assert.equal(held.length, 2, `row ${messageId} does not carry exactly two icon buttons`);
+
+    const labels = held.map((node) => node.getAttribute('aria-label'));
+
+    assert.deepEqual(labels.sort(), ['Clone message', 'Delete message'], `row ${messageId} does not name its two actions`);
+
+    for (const node of held) {
+      const icon = node.querySelector('.material-icons');
+
+      assert.ok(icon, `the ${node.getAttribute('aria-label')} button on row ${messageId} draws no material icon`);
+      assert.equal(icon.getAttribute('aria-hidden'), 'true', `the icon on row ${messageId} is read out as its name`);
+      assert.equal(
+        node.innerHTML.includes(node.getAttribute('aria-label') === 'Clone message' ? 'content_copy' : 'delete'),
+        true,
+        `the ${node.getAttribute('aria-label')} button on row ${messageId} draws the wrong icon`,
+      );
+    }
+  }
+
+  listReply = { status: 200, body: { messages: [] } };
+});
+
 test('the section says so when the server holds no messages', async () => {
   calls.length = 0;
+  listReply = { status: 200, body: { messages: [] } };
 
   const el = openMessage();
 
@@ -377,7 +418,7 @@ test("clone prefills the form with the message's text and window", async () => {
 
   await settle();
 
-  press(button(row(el, 5), 'Clone'));
+  press(button(row(el, 5), 'Clone message'));
 
   assert.equal(field(el, 'textarea[name="text"]').value, 'window opened', 'clone did not prefill the text');
   assert.equal(field(el, 'input[name="notBefore"]').value, toLocalInputValue(listReply.body.messages[2].notBefore), 'clone did not prefill the show-from instant');
@@ -393,7 +434,7 @@ test('clone is confirmed through the snackbar', async () => {
 
   await settle();
 
-  press(button(row(el, 1), 'Clone'));
+  press(button(row(el, 1), 'Clone message'));
 
   assert.equal(snackbar(), 'Message copied to the form', 'clone was not confirmed');
 
@@ -410,7 +451,7 @@ test('clone of a message without a window leaves the window fields empty', async
   field(el, 'input[name="notBefore"]').value = '2026-12-08T20:30';
   field(el, 'input[name="notAfter"]').value = '2026-12-09T02:00';
 
-  press(button(row(el, 3), 'Clone'));
+  press(button(row(el, 3), 'Clone message'));
 
   assert.equal(field(el, 'input[name="notBefore"]').value, '', 'clone left a show-from the message does not have');
   assert.equal(field(el, 'input[name="notAfter"]').value, '', 'clone left a show-until the message does not have');
@@ -437,7 +478,7 @@ test('delete removes the row once the server has answered', async () => {
     });
   });
 
-  press(button(row(el, 3), 'Delete'));
+  press(button(row(el, 3), 'Delete message'));
   await settle();
 
   assert.deepEqual(deleteCalls().map((call) => call.url), ['/api/admin/message/3'], 'the delete did not name the message the row carries');
@@ -462,7 +503,7 @@ test('a refused delete leaves the row standing and says so', async () => {
 
   await settle();
 
-  press(button(row(el, 3), 'Delete'));
+  press(button(row(el, 3), 'Delete message'));
   await settle();
 
   assert.ok(row(el, 3), 'a refused delete removed the row');
