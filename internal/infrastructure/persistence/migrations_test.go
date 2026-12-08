@@ -348,9 +348,10 @@ func hasV6Table(t *testing.T, db *sql.DB, table string) bool {
 // A v6 database comes out holding exactly the v7 schema's tables, none of the
 // v6 tables left behind; the archive and the findings record are the pass's own,
 // created where one of the legacy tables was there to read a row out of, and
-// ApplySchema may not add them to a database the other server wrote.
+// ApplySchema may not add them to a database the other server wrote. The
+// messages table is the pass's on every database, legacy-written or not.
 var archivedTables = func() []string {
-	tables := append(append([]string{}, legacyTables...), "migrationArchive", "migrationFindings")
+	tables := append(append([]string{}, legacyTables...), "messages", "migrationArchive", "migrationFindings")
 
 	sort.Strings(tables)
 
@@ -358,10 +359,10 @@ var archivedTables = func() []string {
 }()
 
 // liveTablesOnly are the tables a database gains when the pass finds none of the
-// legacy table names to read: the live tables, with no archive and no findings
-// record built beside them.
+// legacy table names to read: the live tables and the messages table the pass
+// always creates, with no archive and no findings record built beside them.
 var liveTablesOnly = func() []string {
-	tables := append([]string{}, legacyTables...)
+	tables := append(append([]string{}, legacyTables...), "messages")
 
 	sort.Strings(tables)
 
@@ -885,8 +886,8 @@ func TestMigrateOnALegacyWrittenV7DatabaseMigratesNothing(t *testing.T) {
 
 	after := readSchemaObjects(t, db)
 
-	if len(after) != len(before)+13 {
-		t.Fatalf("a v7 database gained %d schema objects, want the two log indexes, the options key index, the nine index keys the schema copy declares, and the covering key the startup step adds", len(after)-len(before))
+	if len(after) != len(before)+14 {
+		t.Fatalf("a v7 database gained %d schema objects, want the two log indexes, the options key index, the nine index keys the schema copy declares, the covering key the startup step adds, and the messages table", len(after)-len(before))
 	}
 
 	// The logs and calls tables are the objects allowed to read differently
@@ -933,6 +934,7 @@ func TestMigrateOnALegacyWrittenV7DatabaseMigratesNothing(t *testing.T) {
 		"index talkgroupgroups_talkgroup",
 		"index talkgroups_system_ref",
 		"index talkgroups_tag",
+		"table messages",
 	}
 
 	if !equalStrings(gained, want) {

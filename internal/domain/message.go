@@ -22,13 +22,15 @@ import "time"
 const MaxMessageLength = 1000
 
 // Message is the operator's notice to the listeners: a status or a change, shown on the listening
-// screens until a listener acknowledges it. One message is current at a time; sending another
-// replaces it. The window is optional on both sides — a zero instant is no bound — and the message
-// lives only in the server's memory: a restart loses it.
+// screens until a listener acknowledges it. The window is optional on both sides — a zero instant
+// is no bound — and the message lives in the server's database: every send is a row, and a
+// restart loses none of them.
 type Message struct {
 	// ID is the message's identity, assigned so that identifiers never decrease and are never
 	// reused; a listener's cursor holds the last identifier it acknowledged.
 	ID int64
+	// SentAt is the instant the message was sent, the instant the operator's list orders by.
+	SentAt time.Time
 	// Text is what the listener reads, already made safe: control characters become spaces and
 	// the length is capped.
 	Text string
