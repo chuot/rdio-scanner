@@ -462,7 +462,9 @@ func (hub *Hub) CloseClient(clientID string, code int) {
 // Close ends every connection the server has taken over and reports
 // each one leaving, filing the departure while the log can still be
 // written, and making the goodbyes together within the shutdown
-// deadline.
+// deadline. A connection still open when the deadline arrives is closed
+// at the deadline: the close does not sit waiting for a listener that
+// stopped reading.
 func (hub *Hub) Close(ctx context.Context) {
 	hub.mutex.Lock()
 
@@ -478,35 +480,67 @@ func (hub *Hub) Close(ctx context.Context) {
 
 	hub.mutex.Unlock()
 
-	workers := make(chan struct{}, closeWorkers)
+	// The whole wait — the goodbyes and the goroutines reading and writing
+	// those connections — runs as one and signals its end, so that the close
+	// can hold the wait to the deadline it was handed.
+	done := make(chan struct{})
 
-	var wg sync.WaitGroup
+	go func() {
+		defer close(done)
 
-	for _, session := range sessions {
-		wg.Add(1)
+		workers := make(chan struct{}, closeWorkers)
 
-		go func(session *listener) {
-			defer wg.Done()
+		var wg sync.WaitGroup
 
-			workers <- struct{}{}
-			defer func() { <-workers }()
+		for _, session := range sessions {
+			wg.Add(1)
 
-			hub.disconnect(session)
+			go func(session *listener) {
+				defer wg.Done()
 
-			// The close code is the protocol's answer to a server that is going
-			// away: a listener that reads it knows the connection ended at the far
-			// end and can look for the next server instead of waiting out a read
-			// timeout.
-			hub.deliver(session, delivery{code: websocket.CloseGoingAway})
-		}(session)
+				workers <- struct{}{}
+				defer func() { <-workers }()
+
+				hub.disconnect(session)
+
+				// The close code is the protocol's answer to a server that is going
+				// away: a listener that reads it knows the connection ended at the far
+				// end and can look for the next server instead of waiting out a read
+				// timeout.
+				hub.deliver(session, delivery{code: websocket.CloseGoingAway})
+			}(session)
+		}
+
+		wg.Wait()
+
+		// The close also waits for the goroutines that were reading and writing
+		// those connections, so it reports its own departures without leaving
+		// someone else's on its way.
+		hub.held.Wait()
+	}()
+
+	select {
+	case <-done:
+		return
+
+	case <-ctx.Done():
+		// The deadline arrived. A connection still open holds a writer parked in
+		// a socket write that comes back only when the frame's patience runs out —
+		// ten seconds in production, the whole shutdown window. Close it here: a
+		// closed connection wakes everything parked on it — the writer parked in
+		// its write returns, the goodbye waiting on the full queue finds quit
+		// closed, and a reader parked in its read returns.
+		for _, session := range sessions {
+			session.conn.Close()
+		}
 	}
 
-	wg.Wait()
-
-	// The close also waits for the goroutines that were reading and writing
-	// those connections, so it reports its own departures without leaving
-	// someone else's on its way.
-	hub.held.Wait()
+	// The drain: the close returns once everything it was waiting for is back,
+	// departures already on their way included — their entries are filed in a
+	// log whose database closes the moment the close returns, and none of them
+	// may be on its way after that. The force-close has woken everything it
+	// could wake, so what is left comes back quickly.
+	<-done
 }
 
 // GrantAccess attaches an access to a session, which is what makes that

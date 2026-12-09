@@ -139,3 +139,69 @@ fill:
 			"closed at the deadline: %s past", elapsed.Round(time.Millisecond), elapsed.Round(time.Millisecond))
 	}
 }
+
+// TestAListenerStalledAtTheDeadlineHasItsSessionEndedWhenTheCloseReturns:
+// the close's promise has two halves, and the test above measures one of
+// them — that the close comes back within the deadline it was given. The
+// other half is what the close leaves behind when it comes back: the note
+// says connections left open at the deadline are closed, and the close is
+// the only path that files a departure while the log can still be written.
+// A close that merely gave up at the deadline would pass the timing check
+// while leaving the stalled writer running and its departure to be filed
+// after the database the log lives in has closed. This test stalls one
+// listener the same way, gives the close half a second, and demands both
+// halves: the close comes back within a second of the deadline, and by the
+// time it comes back the stalled session's writer is done.
+func TestAListenerStalledAtTheDeadlineHasItsSessionEndedWhenTheCloseReturns(t *testing.T) {
+	f := newBareFixture(t, openSettings)
+
+	// The stalled writer gives up on a frame after the hub's write patience.
+	// Five seconds is far enough past this close's half-second deadline to
+	// show the overshoot, and far shorter than waiting out the production
+	// ten would make the test slow.
+	f.hub.writeWait = 5 * time.Second
+
+	id, _ := f.dial(t)
+	f.register(t, id)
+
+	f.hub.mutex.Lock()
+	session := f.hub.sessions[id]
+	f.hub.mutex.Unlock()
+
+	// Stop reading and fill the queue: the writer takes the first frame and
+	// blocks in the socket, and the goodbye the close wants to deliver has
+	// nowhere to go until the writer gives up on the frame it is holding.
+	big := strings.Repeat("x", 4*1024*1024)
+
+fill:
+	for {
+		select {
+		case session.send <- delivery{frame: Message{Command: CommandVersion, Payload: big}}:
+
+		default:
+			break fill
+		}
+	}
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+
+	f.hub.Close(ctx)
+
+	if elapsed := time.Since(deadline); elapsed > time.Second {
+		t.Errorf("hub.Close finished %s after its deadline, want the stalled connection "+
+			"closed at the deadline: %s past", elapsed.Round(time.Millisecond), elapsed.Round(time.Millisecond))
+	}
+
+	// The session is ended by the time the close returns: the writer's defer
+	// sets this before the held count drops, so a close that waited its
+	// goroutines back always finds it set — and a close that walked away at
+	// the deadline always finds the stalled writer still running.
+	if !session.stopped.Load() {
+		t.Error("the stalled session's writer is still running after the close returned: the close " +
+			"is the only path that files a departure while the log can still be written, and a session " +
+			"left running files its entry after the database the log lives in has closed")
+	}
+}
