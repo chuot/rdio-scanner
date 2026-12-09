@@ -40,7 +40,9 @@ type Converter struct {
 	// or the name `ffmpeg` when the server's target carries none and the host's is used.
 	program string
 
-	// available is whether the filter probe — `ffmpeg -hide_banner -filters` — ran at all.
+	// available is whether this server can run its converter: the startup filter
+	// probe decides the claim, and a conversion that observes the program cannot
+	// be run clears it.
 	available bool
 
 	// loudnorm is whether that program's filter list names the loudnorm filter,
@@ -123,6 +125,13 @@ func hasLoudnorm(filters string) bool {
 	return loudnormFilterLine.MatchString(filters)
 }
 
+// dateTagLayout is how the recording's date tag names the instant the call
+// happened: wall-clock date and time, zone name, and numeric offset. A
+// wall-clock time prints exactly what %v prints; a time stamped by the clock
+// drops its reading of the server's monotonic clock, which is the server's own
+// debug state and not a fact about the call.
+const dateTagLayout = "2006-01-02 15:04:05.999999999 -0700 MST"
+
 // Arguments returns the argument list the converter gives ffmpeg for one
 // recording: the recording arrives on the pipe and leaves on it, its first audio
 // stream is the one stored and its video stream is left out, the tags the file it
@@ -145,7 +154,7 @@ func Arguments(mode uint, metadata *ports.AudioMetadata, loudnorm bool) []string
 		args = append(args,
 			"-metadata", fmt.Sprintf("album=%v", metadata.Album),
 			"-metadata", fmt.Sprintf("artist=%v", metadata.Artist),
-			"-metadata", fmt.Sprintf("date=%v", metadata.Date),
+			"-metadata", "date="+metadata.Date.Format(dateTagLayout),
 			"-metadata", fmt.Sprintf("genre=%v", metadata.Genre),
 			"-metadata", fmt.Sprintf("title=%v", metadata.Title),
 		)
@@ -203,6 +212,12 @@ func (converter *Converter) Convert(ctx context.Context, in ports.AudioFile, mod
 
 		if strings.TrimSpace(report) == "" {
 			report = err.Error()
+
+			// A program that could not be run is gone: the claim drops, and the
+			// next conversion's report names the missing converter once per run.
+			converter.mutex.Lock()
+			converter.available = false
+			converter.mutex.Unlock()
 		}
 
 		if len(report) > 512 {
@@ -220,8 +235,9 @@ func (converter *Converter) Convert(ctx context.Context, in ports.AudioFile, mod
 	}, nil
 }
 
-// Available reports whether the program this converter was given ran its
-// probe, which is what the status view shows.
+// Available reports whether this converter can run its program now, which is
+// what the status view shows: the startup filter probe decides the claim, and a
+// conversion that observes the program cannot be run clears it.
 func (converter *Converter) Available() bool {
 	converter.mutex.Lock()
 	defer converter.mutex.Unlock()
