@@ -219,3 +219,45 @@ func TestAccessesRemoveAllByIdentReportsAnUnmatchedIdentity(t *testing.T) {
 		t.Errorf("accesses = %v, want the list left as it was", next)
 	}
 }
+
+// TestAccessesByCodeRefusesAKeylessPresentation: even a list that already holds a keyless row —
+// saved by an older server — must not answer a keyless listener. The lookup itself refuses the
+// empty presentation, so a blank-code row admits nobody.
+func TestAccessesByCodeRefusesAKeylessPresentation(t *testing.T) {
+	accesses := Accesses{
+		{ID: 1, Code: "", Ident: "legacy import"},
+		{ID: 2, Code: "dispatch-code", Ident: "dispatch"},
+	}
+
+	if access, ok := accesses.ByCode(""); ok {
+		t.Errorf("ByCode of nothing = %+v, want no access: an empty code must match nothing", access)
+	}
+}
+
+// TestAccessesValidateRejectsAnEmptyCode: a list containing a row with no code is rejected. A
+// row with no code matches every keyless listener, which turns an empty credential field on the
+// administrator's page into an open door. The list is rejected at apply time, before it can be
+// saved; the rule belongs to the list itself.
+func TestAccessesValidateRejectsAnEmptyCode(t *testing.T) {
+	accesses := Accesses{
+		{ID: 1, Code: "dispatch-code", Ident: "dispatch"},
+		{ID: 2, Code: "", Ident: "legacy import"},
+	}
+
+	if err := accesses.Validate(); err == nil {
+		t.Error("Validate = nil, want the keyless row refused: a row with no code matches every keyless listener")
+	}
+}
+
+// TestAccessesValidateAcceptsAListOfRealCodes: the rule must not cost the server its endpoint: a
+// list of real codes is accepted.
+func TestAccessesValidateAcceptsAListOfRealCodes(t *testing.T) {
+	accesses := Accesses{
+		{ID: 1, Code: "dispatch-code", Ident: "dispatch"},
+		{ID: 2, Code: "harbour-code", Ident: "harbour"},
+	}
+
+	if err := accesses.Validate(); err != nil {
+		t.Errorf("Validate = %v, want a list of real codes accepted", err)
+	}
+}

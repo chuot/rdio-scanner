@@ -17,7 +17,9 @@ package domain
 
 import (
 	"crypto/subtle"
+	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -108,10 +110,29 @@ func (accesses Accesses) Restricted() bool {
 	return len(accesses) > 0
 }
 
-// ByCode finds the access a listener presented. The comparison is
-// constant-time because a code is a credential: a comparison that stops at
-// the first wrong character would tell a guessing tool how far each guess got.
+// Validate refuses an access list that contains a row with no code. A row with no code matches
+// every listener that presents nothing, which turns an empty credential field on the
+// administrator's page into an open door; the rule belongs to the list itself, so every path
+// that takes a submitted list runs into it.
+func (accesses Accesses) Validate() error {
+	for _, access := range accesses {
+		if len(strings.TrimSpace(access.Code)) == 0 {
+			return fmt.Errorf("the access %q has no code to present", access.Ident)
+		}
+	}
+
+	return nil
+}
+
+// ByCode finds the access a listener presented; presenting nothing matches nothing, even a
+// keyless row an older server left in the list. The comparison is constant-time because a code
+// is a credential: a comparison that stops at the first wrong character would tell a guessing
+// tool how far each guess got.
 func (accesses Accesses) ByCode(code string) (Access, bool) {
+	if len(code) == 0 {
+		return Access{}, false
+	}
+
 	given := []byte(code)
 
 	for _, access := range accesses {

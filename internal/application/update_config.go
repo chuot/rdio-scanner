@@ -224,6 +224,12 @@ func (saver configurationSaver) saveSystemsSection(ctx context.Context, section 
 
 	switch section {
 	case AccessSection:
+		// A list with a keyless row is refused here, at apply time, before it can be stored:
+		// the domain owns the rule, this is the door every submitted list passes.
+		if err := changes.Access.Validate(); err != nil {
+			return err
+		}
+
 		return saver.repos.Accesses.SaveAccesses(ctx, *changes.Access)
 	case ApikeysSection:
 		// A credential list with a keyless row is refused here, at apply time, before it can
