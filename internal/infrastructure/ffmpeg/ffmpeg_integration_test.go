@@ -170,6 +170,7 @@ func TestTheCallTagsAreWrittenIntoTheConvertedRecording(t *testing.T) {
 	want := map[string]string{
 		"album":  "Ground",
 		"artist": "Car 4",
+		"date":   "2026-10-06 16:00:00 +0000 UTC",
 		"genre":  "Dispatch",
 		"title":  "Dispatch 1",
 	}
@@ -180,12 +181,6 @@ func TestTheCallTagsAreWrittenIntoTheConvertedRecording(t *testing.T) {
 		if got != value {
 			t.Errorf("the converted recording's %s tag is %q, want %q", key, got, value)
 		}
-	}
-
-	date := probe(t, path, "-show_entries", "format_tags=date", "-of", "default=nw=1:nk=1")
-
-	if !strings.HasPrefix(date, "2026-10-06 16:00:00") {
-		t.Errorf("the converted recording's date tag is %q, want the moment the call happened", date)
 	}
 }
 
