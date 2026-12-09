@@ -573,7 +573,7 @@ func TestTheConverterAsksForTheAudioStreamAndNothingElse(t *testing.T) {
 			{"a call on a talkgroup with a tag", tags},
 			{"a call on a talkgroup with no tag", nil},
 		} {
-			want := []string{"-i", "-", "-vn", "-map", "0:a:0"}
+			want := []string{"-i", "-", "-vn", "-map", "0:a:0", "-map_metadata", "-1"}
 
 			if call.metadata != nil {
 				want = append(want,
