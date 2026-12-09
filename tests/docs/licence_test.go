@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -254,6 +255,52 @@ func TestEverySourceFileHeaderEndsAtTheLicenceNotice(t *testing.T) {
 
 	if len(reaches) > 0 {
 		t.Errorf("%d source file(s) state something after the licence notice, first: %s", len(reaches), reaches[0])
+	}
+}
+
+// firstPartySource are the extensions that carry the project's notice in the comment style of
+// their file type; the documents under docs/ state no notice and stay out of the presence guard.
+var firstPartySource = map[string]bool{
+	".go":   true,
+	".js":   true,
+	".mjs":  true,
+	".css":  true,
+	".html": true,
+}
+
+// copyrightLine is the holder line of the project's notice, over any year or year range, so the
+// annual copyright-year bump never breaks the guard and a foreign holder never passes it.
+var copyrightLine = regexp.MustCompile(`Copyright \(C\) \d{4}(-\d{4})? Chrystian Huot <chrystian\.huot@saubeo\.solutions>`)
+
+// every first-party source file carries the project's copyright line, so a file added without the
+// notice fails the suite instead of drifting off it unnoticed.
+func TestEveryFirstPartySourceFileCarriesTheCopyrightLine(t *testing.T) {
+	root := repoRoot(t)
+
+	missing := []string{}
+
+	for _, rel := range guardReadFiles(t) {
+		if !firstPartySource[filepath.Ext(rel)] || strings.HasPrefix(rel, "docs/") {
+			continue
+		}
+
+		body, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatalf("%s is not readable: %v", rel, err)
+		}
+
+		if !copyrightLine.Match(body) {
+			missing = append(missing, rel)
+		}
+	}
+
+	if len(missing) > 0 {
+		shown := missing
+		if len(shown) > 20 {
+			shown = shown[:20]
+		}
+
+		t.Errorf("%d first-party source file(s) carry no project copyright line, first: %s", len(missing), strings.Join(shown, "; "))
 	}
 }
 
