@@ -1881,12 +1881,12 @@ func publishFFmpeg(paths ffmpegPaths, manifest bundle.Manifest, target string, l
 			return fmt.Errorf("the build has no %s for %s to embed: %w", one.program, target, err)
 		}
 
-		if err := os.WriteFile(filepath.Join(paths.bundle, one.archive), body, 0644); err != nil {
+		if err := writeBundleEntry(filepath.Join(paths.bundle, one.archive), body); err != nil {
 			return fmt.Errorf("the build cannot write %s into the bundle: %w", one.archive, err)
 		}
 	}
 
-	if err := os.WriteFile(filepath.Join(paths.bundle, ffmpegLicenceName), []byte(licence), 0644); err != nil {
+	if err := writeBundleEntry(filepath.Join(paths.bundle, ffmpegLicenceName), []byte(licence)); err != nil {
 		return fmt.Errorf("the build cannot write the licence text for %s: %w", target, err)
 	}
 
@@ -1899,6 +1899,20 @@ func publishFFmpeg(paths ffmpegPaths, manifest bundle.Manifest, target string, l
 	}
 
 	return nil
+}
+
+// writeBundleEntry writes an entry of the directory the server embeds only
+// when what stands there is not what the bundle should hold: an entry
+// rewritten with the bytes it already carries moves the time the currency
+// check reads, and a run that changes no byte of the ffmpeg would make
+// every server stale for nothing. An entry that cannot be read for the
+// comparison is written, so a real failure still surfaces from the write.
+func writeBundleEntry(path string, body []byte) error {
+	if standing, err := os.ReadFile(path); err == nil && bytes.Equal(standing, body) {
+		return nil
+	}
+
+	return os.WriteFile(path, body, 0644)
 }
 
 // ffmpegLicence is what a release archive carries about the ffmpeg inside

@@ -822,6 +822,101 @@ func TestTheSecondOfTwoReleaseRunsArchivesAProgramThatReportsItsOwnVersion(t *te
 	}
 }
 
+// A second release run of the same version over a tree that has not changed records no server
+// step: the record beside the binary agrees with the version the run resolves, and the time
+// check already says the binary is current. The archive is still written — a run that compiles
+// nothing still releases.
+func TestASecondReleaseRunOfTheSameVersionRecordsNoServerStepAndStillWritesTheArchive(t *testing.T) {
+	repo := scratchRepository(t, "")
+
+	target := "linux-amd64"
+
+	writeScratchVersionFile(t, repo, "8.0.0")
+
+	writeRepoFile(t, repo, ".gitignore", "/dist\n")
+
+	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
+	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
+	writeArchiveLicence(t, repo, target, "the licence")
+
+	for _, args := range [][]string{
+		{"add", "-A"},
+		{"commit", "-q", "-m", "the tree the release is built from"},
+	} {
+		if out := scratchGit(t, repo, args...); out != "" {
+			t.Fatalf("git %s in the scratch repository printed %q", strings.Join(args, " "), out)
+		}
+	}
+
+	tl, _, _ := fakeRun(released, "")
+
+	tl.repo = repo
+	tl.read = func(string) (source, error) {
+		return readSource(repo)
+	}
+	tl.state = buildState
+	tl.releaseFiles = archiveFiles
+	tl.archive = func(path string, files []archiveFile) error {
+		return writeArchive(filepath.Join(repo, path), files)
+	}
+
+	// The stand-in compile counts the server compiles and writes, where the step says it
+	// writes, a program whose body is the version that step stamped through the linker.
+	compiles := 0
+
+	tl.execute = func(s step) error {
+		if s.label == subServer {
+			compiles++
+		}
+
+		stamp := ""
+
+		for _, arg := range s.args {
+			if rest, found := strings.CutPrefix(arg, "-s -w -X main.Version="); found {
+				stamp = strings.Fields(rest)[0]
+			}
+		}
+
+		if stamp == "" {
+			return nil
+		}
+
+		path := filepath.Join(repo, theOutputPathOf(s))
+
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("making %s: %v", filepath.Dir(path), err)
+		}
+
+		if err := os.WriteFile(path, []byte(stamp), 0o755); err != nil {
+			t.Fatalf("writing %s: %v", path, err)
+		}
+
+		return nil
+	}
+
+	if code := tl.run([]string{"dist", target}, io.Discard); code != 0 {
+		t.Fatalf("the first release run's exit code = %d, want 0", code)
+	}
+
+	if compiles != 1 {
+		t.Fatalf("the first release run compiled the server %d times, want once", compiles)
+	}
+
+	if code := tl.run([]string{"dist", target}, io.Discard); code != 0 {
+		t.Fatalf("the second release run's exit code = %d, want 0", code)
+	}
+
+	if compiles != 1 {
+		t.Errorf("the second release run of the same version compiled the server again: %d server compiles in total, want one", compiles)
+	}
+
+	commit := scratchGit(t, repo, "rev-parse", "--short", "HEAD")
+
+	if _, err := os.Stat(filepath.Join(repo, archivePath(target, "8.0.0+g"+commit))); err != nil {
+		t.Errorf("the second release run wrote no archive: %v", err)
+	}
+}
+
 // theOutputPathOf is the path a step was told to write to: the word after `-o` on its command line.
 func theOutputPathOf(s step) string {
 	for i, arg := range s.args {
