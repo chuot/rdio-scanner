@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"gopkg.in/ini.v1"
@@ -140,6 +141,15 @@ func newConfig(args []string, exePath string, stdout io.Writer) (*Config, Config
 		return nil, ModeExit, usageError{err}
 	}
 
+	// The flags the operator actually named: fs.Visit names the flags that were
+	// set, and a default value is not a set flag. The port and the cost resolve
+	// against this record in applyIniFile, so a flag survives a file that leaves
+	// the setting out.
+	explicit := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) {
+		explicit[f.Name] = true
+	})
+
 	config.Command = *command
 	config.CommandArgs = fs.Args()
 	config.ServiceAction = *serviceAction
@@ -174,6 +184,23 @@ func newConfig(args []string, exePath string, stdout io.Writer) (*Config, Config
 
 	switch {
 	case *configSave:
+		// The file a save writes is the file the next start reads, so the save
+		// runs the start's merge and the start's validation before writing. A
+		// save that cannot produce a configuration the next start accepts names
+		// the reason, writes nothing, and leaves the file already there — if any
+		// — alone.
+		if err := config.applyIniFile(explicit); err != nil {
+			fmt.Fprintf(stdout, "the configuration was not saved: %v\n", err)
+
+			return config, ModeExit, nil
+		}
+
+		if err := config.validateSettings(); err != nil {
+			fmt.Fprintf(stdout, "the configuration was not saved: %v\n", err)
+
+			return config, ModeExit, nil
+		}
+
 		if err := config.saveConfig(); err != nil {
 			return nil, ModeExit, err
 		}
@@ -186,26 +213,12 @@ func newConfig(args []string, exePath string, stdout io.Writer) (*Config, Config
 		return config, ModeExit, nil
 	}
 
-	if err := config.applyIniFile(); err != nil {
+	if err := config.applyIniFile(explicit); err != nil {
 		return nil, ModeExit, err
 	}
 
-	if !isDbTypeSupported(config.DbType) {
-		return nil, ModeExit, fmt.Errorf("unknown database type %s", config.DbType)
-	}
-
-	// A bcrypt cost outside 10 to 14 is a typo, and a typo here would hash
-	// the administrator credential at a cost the operator never asked for.
-	// The connect timeout must parse as a duration, or the server would
-	// connect on a timing the operator never named.
-	if config.DbConnectTimeout != "" {
-		if _, err := time.ParseDuration(config.DbConnectTimeout); err != nil {
-			return nil, ModeExit, fmt.Errorf("database connect timeout %s is not a duration: %w", config.DbConnectTimeout, err)
-		}
-	}
-
-	if config.BcryptCost < 10 || config.BcryptCost > 14 {
-		return nil, ModeExit, fmt.Errorf("bcrypt cost %d is outside the range 10 to 14", config.BcryptCost)
+	if err := config.validateSettings(); err != nil {
+		return nil, ModeExit, err
 	}
 
 	// The -cmd mode is decided during config parsing, after the ini file is
@@ -256,45 +269,99 @@ func defaultBaseDir(exePath string) string {
 	return baseDir
 }
 
-// applyIniFile overlays the ini file over the parsed flags: a missing or
-// unreadable file leaves the flag values untouched.
-func (config *Config) applyIniFile() error {
+// applyIniFile overlays the ini file over the parsed flags. A missing file
+// leaves the flag values untouched; a file the server cannot read stops the
+// start and names the file. The port and the cost resolve in one order:
+// an explicit flag stands, otherwise the file's value when the file carries
+// the key and the value parses, otherwise the derived default.
+func (config *Config) applyIniFile(explicit map[string]bool) error {
 	cfg, err := ini.Load(config.GetConfigFilePath())
 	if err != nil {
-		return nil
-	}
-
-	section := cfg.Section("")
-
-	overlayString(section, "db_file", &config.DbFile)
-	overlayString(section, "db_host", &config.DbHost)
-	overlayString(section, "db_name", &config.DbName)
-	overlayString(section, "db_connect_timeout", &config.DbConnectTimeout)
-	overlayString(section, "db_pass", &config.DbPassword)
-	overlayString(section, "db_sslmode", &config.DbSslMode)
-	overlayString(section, "db_tls", &config.DbTLS)
-	overlayString(section, "db_type", &config.DbType)
-	overlayString(section, "db_user", &config.DbUsername)
-	overlayString(section, "listen", &config.Listen)
-	overlayString(section, "ssl_auto_cert", &config.SslAutoCert)
-	overlayString(section, "ssl_cert_file", &config.SslCertFile)
-	overlayString(section, "ssl_key_file", &config.SslKeyFile)
-	overlayString(section, "ssl_listen", &config.SslListen)
-	overlayString(section, "trusted_proxies", &config.TrustedProxies)
-
-	if cost, err := section.Key("bcrypt_cost").Int(); err == nil {
-		config.BcryptCost = cost
-	} else {
-		config.BcryptCost = defaultBcryptCost
-	}
-
-	if port, err := section.Key("db_port").Uint(); err == nil {
-		config.DbPort = port
-	} else {
-		config.DbPort = defaultDbPortMariaDb
-		if config.DbType == DbTypePostgresql {
-			config.DbPort = defaultDbPortPostgreSql
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("the configuration file %s cannot be read: %w", config.GetConfigFilePath(), err)
 		}
+	}
+
+	var section *ini.Section
+
+	if cfg != nil {
+		section = cfg.Section("")
+
+		overlayString(section, "db_file", &config.DbFile)
+		overlayString(section, "db_host", &config.DbHost)
+		overlayString(section, "db_name", &config.DbName)
+		overlayString(section, "db_connect_timeout", &config.DbConnectTimeout)
+		overlayString(section, "db_pass", &config.DbPassword)
+		overlayString(section, "db_sslmode", &config.DbSslMode)
+		overlayString(section, "db_tls", &config.DbTLS)
+		overlayString(section, "db_type", &config.DbType)
+		overlayString(section, "db_user", &config.DbUsername)
+		overlayString(section, "listen", &config.Listen)
+		overlayString(section, "ssl_auto_cert", &config.SslAutoCert)
+		overlayString(section, "ssl_cert_file", &config.SslCertFile)
+		overlayString(section, "ssl_key_file", &config.SslKeyFile)
+		overlayString(section, "ssl_listen", &config.SslListen)
+		overlayString(section, "trusted_proxies", &config.TrustedProxies)
+	}
+
+	// The port and the cost start from the derived default, and the file's
+	// value stands over it when the file carries the key and the value parses.
+	// A key the file leaves out and a key the file carries but cannot speak
+	// for both fall to the derived default, because a value the reader cannot
+	// parse names nothing.
+	if !explicit["db_port"] {
+		config.DbPort = defaultDbPort(config.DbType)
+
+		if section != nil && section.HasKey("db_port") {
+			if port, err := section.Key("db_port").Uint(); err == nil {
+				config.DbPort = port
+			}
+		}
+	}
+
+	if !explicit["bcrypt_cost"] {
+		config.BcryptCost = defaultBcryptCost
+
+		if section != nil && section.HasKey("bcrypt_cost") {
+			if cost, err := section.Key("bcrypt_cost").Int(); err == nil {
+				config.BcryptCost = cost
+			}
+		}
+	}
+
+	return nil
+}
+
+// defaultDbPort is the port a database type takes when the operator named
+// neither the flag nor a parseable key in the file: the port the type ships
+// with. Every type but postgresql ships the MariaDB port.
+func defaultDbPort(dbType string) uint {
+	if dbType == DbTypePostgresql {
+		return defaultDbPortPostgreSql
+	}
+
+	return defaultDbPortMariaDb
+}
+
+// validateSettings checks the merged configuration the way a start does. A
+// save runs it before writing, so a save cannot write a file the next start
+// would refuse. A bcrypt cost outside 10 to 14 is a typo, and a typo here
+// would hash the administrator credential at a cost the operator never asked
+// for. The connect timeout must parse as a duration, or the server would
+// connect on a timing the operator never named.
+func (config *Config) validateSettings() error {
+	if !isDbTypeSupported(config.DbType) {
+		return fmt.Errorf("unknown database type %s", config.DbType)
+	}
+
+	if config.DbConnectTimeout != "" {
+		if _, err := time.ParseDuration(config.DbConnectTimeout); err != nil {
+			return fmt.Errorf("database connect timeout %s is not a duration: %w", config.DbConnectTimeout, err)
+		}
+	}
+
+	if config.BcryptCost < 10 || config.BcryptCost > 14 {
+		return fmt.Errorf("bcrypt cost %d is outside the range 10 to 14", config.BcryptCost)
 	}
 
 	return nil
@@ -336,79 +403,102 @@ func isWritableDir(dir string) bool {
 	return true
 }
 
-// saveConfig writes the ini file in the legacy server's key order.
+// iniValue writes a value for the ini file: bare when the bare form
+// round-trips through the reader, and backtick-wrapped when it does not. The
+// bare form is cut short or refused by a value holding a comment mark or a
+// line break, starting with a backtick or a quote, ending with a backslash, or
+// carrying leading or trailing space; the backtick-wrapped form reads back
+// every shape.
+func iniValue(value string) string {
+	if strings.ContainsAny(value, "#;\n\r") ||
+		strings.HasPrefix(value, "`") ||
+		strings.HasSuffix(value, `\`) ||
+		strings.HasPrefix(value, `"`) ||
+		strings.HasPrefix(value, `'`) ||
+		strings.TrimSpace(value) != value {
+		return "`" + value + "`"
+	}
+
+	return value
+}
+
+// saveConfig writes the ini file in the legacy server's key order. Every value
+// goes through iniValue, so the file the save writes reads back whole.
 func (config *Config) saveConfig() error {
 	ini := []string{}
 
 	if config.DbType == DbTypeSqlite {
 		if config.DbFile != "" {
-			ini = append(ini, fmt.Sprintf("db_file = %s", config.DbFile))
+			ini = append(ini, fmt.Sprintf("db_file = %s", iniValue(config.DbFile)))
 		}
 
 	} else {
 		if config.DbHost != "" {
-			ini = append(ini, fmt.Sprintf("db_host = %s", config.DbHost))
+			ini = append(ini, fmt.Sprintf("db_host = %s", iniValue(config.DbHost)))
 		}
 
 		if config.DbName != "" {
-			ini = append(ini, fmt.Sprintf("db_name = %s", config.DbName))
+			ini = append(ini, fmt.Sprintf("db_name = %s", iniValue(config.DbName)))
 		}
 
 		if config.DbPassword != "" {
-			ini = append(ini, fmt.Sprintf("db_pass = %s", config.DbPassword))
+			ini = append(ini, fmt.Sprintf("db_pass = %s", iniValue(config.DbPassword)))
 		}
 
 		if config.DbTLS != "" {
-			ini = append(ini, fmt.Sprintf("db_tls = %s", config.DbTLS))
+			ini = append(ini, fmt.Sprintf("db_tls = %s", iniValue(config.DbTLS)))
 		}
 
 		if config.DbSslMode != "" {
-			ini = append(ini, fmt.Sprintf("db_sslmode = %s", config.DbSslMode))
+			ini = append(ini, fmt.Sprintf("db_sslmode = %s", iniValue(config.DbSslMode)))
 		}
 
 		if config.DbConnectTimeout != "" {
-			ini = append(ini, fmt.Sprintf("db_connect_timeout = %s", config.DbConnectTimeout))
+			ini = append(ini, fmt.Sprintf("db_connect_timeout = %s", iniValue(config.DbConnectTimeout)))
 		}
 
-		if config.DbPort > 0 {
-			ini = append(ini, fmt.Sprintf("db_port = %s", strconv.Itoa(int(config.DbPort))))
+		// A saved file decides the port for every later boot, so the port the
+		// type ships with is left out: the next start derives it, and pinning it
+		// would carry one type's port across a change of type.
+		if config.DbPort > 0 && config.DbPort != defaultDbPort(config.DbType) {
+			ini = append(ini, fmt.Sprintf("db_port = %s", iniValue(strconv.Itoa(int(config.DbPort)))))
 		}
 	}
 
 	if config.DbType != "" {
-		ini = append(ini, fmt.Sprintf("db_type = %s", config.DbType))
+		ini = append(ini, fmt.Sprintf("db_type = %s", iniValue(config.DbType)))
 	}
 
 	if config.DbUsername != "" && config.DbType != DbTypeSqlite {
-		ini = append(ini, fmt.Sprintf("db_user = %s", config.DbUsername))
+		ini = append(ini, fmt.Sprintf("db_user = %s", iniValue(config.DbUsername)))
 	}
 
 	if config.Listen != "" {
-		ini = append(ini, fmt.Sprintf("listen = %s", config.Listen))
+		ini = append(ini, fmt.Sprintf("listen = %s", iniValue(config.Listen)))
 	}
 
 	if config.SslAutoCert != "" {
-		ini = append(ini, fmt.Sprintf("ssl_auto_cert = %s", config.SslAutoCert))
+		ini = append(ini, fmt.Sprintf("ssl_auto_cert = %s", iniValue(config.SslAutoCert)))
 	}
 
 	if config.SslCertFile != "" {
-		ini = append(ini, fmt.Sprintf("ssl_cert_file = %s", config.SslCertFile))
+		ini = append(ini, fmt.Sprintf("ssl_cert_file = %s", iniValue(config.SslCertFile)))
 	}
 
 	if config.SslKeyFile != "" {
-		ini = append(ini, fmt.Sprintf("ssl_key_file = %s", config.SslKeyFile))
+		ini = append(ini, fmt.Sprintf("ssl_key_file = %s", iniValue(config.SslKeyFile)))
 	}
 
 	if config.SslListen != "" {
-		ini = append(ini, fmt.Sprintf("ssl_listen = %s", config.SslListen))
+		ini = append(ini, fmt.Sprintf("ssl_listen = %s", iniValue(config.SslListen)))
 	}
 
 	if config.TrustedProxies != "" {
-		ini = append(ini, fmt.Sprintf("trusted_proxies = %s", config.TrustedProxies))
+		ini = append(ini, fmt.Sprintf("trusted_proxies = %s", iniValue(config.TrustedProxies)))
 	}
 
 	if config.BcryptCost != defaultBcryptCost {
-		ini = append(ini, fmt.Sprintf("bcrypt_cost = %d", config.BcryptCost))
+		ini = append(ini, fmt.Sprintf("bcrypt_cost = %s", iniValue(strconv.Itoa(config.BcryptCost))))
 	}
 
 	// The ini holds the database password, so it is created readable and

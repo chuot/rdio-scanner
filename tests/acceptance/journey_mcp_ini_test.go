@@ -65,9 +65,9 @@ func TestTheMcpIniKeyChangesNothingAboutTheServedState(t *testing.T) {
 
 // TestConfigSaveWritesNoMcpServerLine runs the built server's -config_save over a
 // deployment whose ini file holds the key and reads the file the save writes. The
-// save rewrites the file from the settings the server holds and returns before the
-// ini is read, and the key is not among the settings it writes, so the key drains
-// out of the file instead of carrying forward.
+// save reads the file and rewrites it from the settings the server holds; the key
+// is not among the settings the server reads, so it is not among the settings the
+// save writes either, and it drains out of the file instead of carrying forward.
 func TestConfigSaveWritesNoMcpServerLine(t *testing.T) {
 	exe := buildServerBinary(t)
 
