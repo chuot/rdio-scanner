@@ -82,10 +82,15 @@ export function createAudioEngine({ AudioContextImpl = globalThis.AudioContext, 
     for (let i = 0; i < data.length; i++) view[i] = data[i];
 
     let source = null;
+    let cancelled = false;
 
     playbackContext.decodeAudioData(
       arrayBuffer,
       (buffer) => {
+        // a stop that arrived while the decode was outstanding cancels this
+        // playback: nothing enters the graph and no clock is anchored.
+        if (cancelled) return;
+
         source = playbackContext.createBufferSource();
         source.buffer = buffer;
         source.connect(playbackContext.destination);
@@ -104,6 +109,11 @@ export function createAudioEngine({ AudioContextImpl = globalThis.AudioContext, 
 
     return {
       stop: () => {
+        // the flag is set before the source check so a stop that arrives while
+        // the decode is still outstanding cancels the playback in flight
+        // instead of silencing nothing.
+        cancelled = true;
+
         if (!source) return;
 
         // browsers fire ended on a manual stop too; disarming it first keeps a
