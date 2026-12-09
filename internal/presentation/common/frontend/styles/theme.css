@@ -158,6 +158,12 @@
      line: put on a card at body size it measures 4.37:1 against the card, which is under the 4.5:1
      body text has to clear. This is the red used when the warning is a word an operator reads. */
   --rdio-warn-text: rgb(255, 138, 128);
+
+  /* The colour of the caution level: the icon a warning entry paints — a log line, a todo banner
+     row. It sits between the palette's green and its red the way the level sits between them, and
+     it clears the 4.5:1 floor a 20px glyph is measured at on both surfaces it paints: 7.47:1 on
+     the log card and 6.58:1 on the warn banner's tint. */
+  --rdio-caution: rgb(255, 152, 0);
   --rdio-font-family: Roboto, "Helvetica Neue", sans-serif;
   --rdio-mono: "Roboto Mono", ui-monospace, "Cascadia Mono", monospace;
 
