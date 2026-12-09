@@ -743,6 +743,41 @@ func TestUpdateConfigurationSectionRefusesAKeylessApikey(t *testing.T) {
 	}
 }
 
+// An access row with no code is refused at apply time: the section save reports the failure, the
+// list is not stored, and the server keeps the accesses it had.
+func TestUpdateConfigurationSectionRefusesAKeylessAccess(t *testing.T) {
+	fixture := newConfigFixture()
+
+	fixture.accesses.Stored = domain.Accesses{
+		domain.Access{ID: 1, Code: "dispatch-code", Ident: "dispatch"},
+	}
+
+	before := append(domain.Accesses{}, fixture.accesses.Stored...)
+
+	accesses := domain.Accesses{
+		{ID: 1, Code: "dispatch-code", Ident: "dispatch"},
+		{ID: 2, Ident: "nameless"},
+	}
+
+	result, err := fixture.saveSection(AccessSection, ConfigurationChanges{Access: &accesses})
+
+	if err == nil {
+		t.Error("the reason the access save failed must reach the caller, which logs it")
+	}
+
+	if result.Outcome != ConfigurationSaveFailed {
+		t.Errorf("outcome = %q, want %q: a per-section save reports its failure", result.Outcome, ConfigurationSaveFailed)
+	}
+
+	if len(result.Failed) != 1 || result.Failed[0] != AccessSection {
+		t.Errorf("failed = %v, want the accesses section reported as not stored", result.Failed)
+	}
+
+	if len(fixture.accesses.Stored) != len(before) {
+		t.Errorf("accesses = %v, want the stored list left alone: a refused save stores nothing", fixture.accesses.Stored)
+	}
+}
+
 // A dirwatch payload whose mask does not compile is refused at apply: the section save reports
 // the failure, the list is not stored, and the server keeps the watches it had.
 func TestUpdateConfigurationSectionRefusesAnUncompilableMask(t *testing.T) {

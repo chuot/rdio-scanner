@@ -96,6 +96,15 @@ func NewAddAccessUserHandler(ports AccessUserPorts) *AddAccessUserHandler {
 func (handler *AddAccessUserHandler) Handle(ctx context.Context, cmd AddAccessUserCommand) (ManageAccessUserResult, error) {
 	failed := ManageAccessUserResult{Outcome: AccessUserSaveFailed}
 
+	// An access with no code is refused here, before it can be stored: a keyless row admits every
+	// listener that presents nothing, and the domain owns the rule.
+	submitted := domain.Accesses{cmd.User}
+	if err := submitted.Validate(); err != nil {
+		handler.reportFailure(ctx, err)
+
+		return failed, err
+	}
+
 	accesses, err := handler.repos.Accesses.AllAccesses(ctx)
 	if err != nil {
 		handler.reportFailure(ctx, err)

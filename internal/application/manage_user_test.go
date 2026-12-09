@@ -129,6 +129,42 @@ func TestAddAccessUserReportsAFailureWhenTheAccessListCannotBeStored(t *testing.
 	}
 }
 
+// An access submitted with no code is refused before it is stored: the handler reports the
+// failure, the stored list keeps what it held, and no administrator connection is told a
+// configuration that never happened.
+func TestAddAccessUserRefusesAKeylessAccess(t *testing.T) {
+	fixture := newAdminFixture()
+
+	result, err := fixture.addUser.Handle(context.Background(), AddAccessUserCommand{
+		User: domain.Access{Ident: "nameless"},
+	})
+	if err == nil {
+		t.Error("the reason the add failed must reach the caller")
+	}
+
+	if result.Outcome != AccessUserSaveFailed {
+		t.Errorf("outcome = %q, want %q", result.Outcome, AccessUserSaveFailed)
+	}
+
+	if len(fixture.accesses.Stored) != 1 {
+		t.Errorf("accesses = %v, want the stored list left alone: a refused add stores nothing", fixture.accesses.Stored)
+	}
+
+	for _, access := range fixture.accesses.Stored {
+		if access.Code == "" {
+			t.Errorf("accesses = %v, want no keyless row stored: a blank code on the list admits a listener that presented nothing", fixture.accesses.Stored)
+		}
+	}
+
+	if !fixture.loggedAs(domain.LogSourceAdmin, "the administrator user could not be added") {
+		t.Errorf("logs = %v, want what the server was trying to do and the failure's own text after it", fixture.logs.Stored)
+	}
+
+	if fixture.admin.AnnouncedCount() != 0 {
+		t.Error("a save that did not work must not announce a configuration change")
+	}
+}
+
 func TestRemoveAccessUserRemovesEveryAccessUnderTheIdentity(t *testing.T) {
 	fixture := newAdminFixture()
 
