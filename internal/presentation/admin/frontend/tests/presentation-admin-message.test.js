@@ -166,6 +166,11 @@ function button(held, label) {
   return findAll(held, (node) => node.tag === 'button' && node.getAttribute('aria-label') === label)[0] ?? null;
 }
 
+// the form's one send control: the submit button the action row carries
+function sendControl(el) {
+  return findAll(messageForm(el), (node) => node.tag === 'button' && node.attributes?.type === 'submit')[0] ?? null;
+}
+
 // the two icon buttons the other sections' rows carry: a material icon inside an
 // rdio-icon-button, with the name on the aria-label for what screen readers say
 function iconButtons(el) {
@@ -208,6 +213,84 @@ test('the section offers the text, the window, and one send action, each named',
   assert.ok(labels.includes('Message'), 'the text field is named for nothing');
   assert.ok(labels.includes('Show from'), 'the show-from field is named for nothing');
   assert.ok(labels.includes('Show until'), 'the show-until field is named for nothing');
+});
+
+// The control says whether there is anything to send: dark and disabled while the text
+// field is empty, ready once it carries words, dark again when the words go. The
+// textarea's own typing is what moves it.
+test('the send control waits for the text — dark while the field is empty, ready once it carries words', () => {
+  const el = openMessage();
+
+  const send = sendControl(el);
+
+  assert.ok(send, 'the message form carries no send control');
+  assert.equal(send.disabled, true, 'the send control is ready with an empty text field');
+
+  const text = field(el, 'textarea[name="text"]');
+
+  text.value = 'Bridge closed for repairs tonight';
+  text.dispatchEvent({ type: 'input' });
+
+  assert.equal(send.disabled, false, 'the send control stayed dark with text to send');
+
+  text.value = '';
+  text.dispatchEvent({ type: 'input' });
+
+  assert.equal(send.disabled, true, 'the send control lit with nothing to send');
+});
+
+// The control is the full-size button the other sections' actions carry, seated at the
+// action row's right end: the row is the form's last group and nothing trails the
+// button in it. The lit look is the sheet's own switched-on idiom, keyed to the
+// control's readiness.
+test('the send control is a full-size button at the right end of the action row', () => {
+  const el = openMessage();
+
+  const form = messageForm(el);
+  const send = sendControl(el);
+
+  assert.ok(send.classList?.contains('rdio-button'), 'the send control is not the full-size button');
+  assert.equal(send.classList?.contains('rdio-button-mini'), false, 'the send control is still a mini button');
+
+  const actions = send.parent;
+
+  assert.ok(actions?.classList?.contains('actions'), 'the send control does not ride an action row');
+  assert.equal(form.children.at(-1), actions, 'the action row does not sit at the form\'s right end');
+  assert.equal(actions.children.at(-1), send, 'something trails the send control in its row');
+
+  // the sheet is read as written: the row's own rule seats the control at its right end,
+  // and the control's readiness rule gives it the switched-on fill — the accent with the
+  // page's own colour as ink, the look the log chips and the dashboard's auto-refresh
+  // already give a control that is on
+  const stylesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles');
+  const adminCss = readFileSync(join(stylesDir, 'admin.css'), 'utf8');
+
+  assert.match(
+    adminCss,
+    /rdio-admin \.rdio-message-form \.actions\s*\{[^}]*justify-content:\s*flex-end/,
+    "the stylesheet does not seat the send control at the action row's right end",
+  );
+
+  assert.match(
+    adminCss,
+    /rdio-admin \.rdio-message-form \.actions \.rdio-button:not\(:disabled\)\s*\{[^}]*background:\s*var\(--rdio-accent\)[^}]*color:\s*var\(--rdio-background\)/,
+    'the stylesheet does not light the send control with the switched-on fill while it can send',
+  );
+});
+
+// The row stands clear of the fields above it: the send control rides a row of its own below
+// the window fields, and without space of its own the row's control sits against the fields'
+// own margins. The row carries the space the dialog's action row carries — the same token,
+// the same distance from what stands above it.
+test('the action row stands clear of the fields above it', () => {
+  const stylesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles');
+  const adminCss = readFileSync(join(stylesDir, 'admin.css'), 'utf8');
+
+  assert.match(
+    adminCss,
+    /rdio-admin \.rdio-message-form \.actions\s*\{[^}]*margin-top:\s*var\(--rdio-space-4\)/,
+    "the stylesheet does not stand the action row clear of the fields above it",
+  );
 });
 
 test('sending posts the text and says the message was sent', async () => {
@@ -314,7 +397,8 @@ test('while a send is in flight the controls wait, and no second send goes', asy
   release();
   await settle();
 
-  assert.equal(send.disabled, false, 'the controls did not come back after the send answered');
+  assert.equal(field(el, 'textarea[name="text"]').disabled, false, 'the controls did not come back after the send answered');
+  assert.equal(send.disabled, true, 'the send control lit after the send cleared the text field');
   assert.equal(snackbar(), 'Message sent to listeners', 'the held send was not confirmed when it answered');
 });
 
@@ -454,6 +538,7 @@ test('clone copies the text and leaves the window fields empty', async () => {
   assert.equal(field(el, 'textarea[name="text"]').value, 'window opened', 'clone did not copy the text');
   assert.equal(field(el, 'input[name="notBefore"]').value, '', 'clone copied the show-from instant');
   assert.equal(field(el, 'input[name="notAfter"]').value, '', 'clone copied the show-until instant');
+  assert.equal(sendControl(el).disabled, false, 'clone filled the text field but left the send control dark');
 
   listReply = { status: 200, body: { messages: [] } };
 });

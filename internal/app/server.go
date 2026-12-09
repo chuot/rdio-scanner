@@ -572,7 +572,7 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 		Logout:               application.NewAdminLogoutHandler(tokensAdapter, s.logs, s.clock),
 		Logs:                 s.logs,
 		Clock:                s.clock,
-		Message:              application.NewSendMessageHandler(messages),
+		Message:              application.NewSendMessageHandler(messages, s.logs, s.clock),
 		ListMessages:         application.NewListMessagesHandler(messages),
 		DeleteMessage:        application.NewDeleteMessageHandler(messages),
 

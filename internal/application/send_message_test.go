@@ -29,13 +29,14 @@ import (
 func newMessageFixture() *messageFixture {
 	fixture := &messageFixture{
 		hub:       fakes.NewHub(),
+		logs:      &fakes.Logs{},
 		messages:  fakes.NewMessages(),
 		scheduler: fakes.NewScheduler(),
 		clock:     fakes.NewClock(time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)),
 	}
 
 	fixture.store = NewMessageStore(fixture.hub, fixture.scheduler, fixture.clock, fixture.messages)
-	fixture.send = NewSendMessageHandler(fixture.store)
+	fixture.send = NewSendMessageHandler(fixture.store, fixture.logs, fixture.clock)
 	fixture.current = NewGetCurrentMessageHandler(fixture.store)
 	fixture.delete = NewDeleteMessageHandler(fixture.store)
 	fixture.list = NewListMessagesHandler(fixture.store)
@@ -45,6 +46,7 @@ func newMessageFixture() *messageFixture {
 
 type messageFixture struct {
 	hub       *fakes.Hub
+	logs      *fakes.Logs
 	messages  *fakes.Messages
 	scheduler *fakes.Scheduler
 	clock     *fakes.Clock
@@ -358,7 +360,7 @@ func TestSeedKeepsTheIdentifierGuardAboveTheTable(t *testing.T) {
 		t.Fatalf("Seed: %v", err)
 	}
 
-	result, err := NewSendMessageHandler(fresh).Handle(context.Background(), SendMessageCommand{Text: "after the restart"})
+	result, err := NewSendMessageHandler(fresh, fixture.logs, fixture.clock).Handle(context.Background(), SendMessageCommand{Text: "after the restart"})
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
@@ -398,6 +400,99 @@ func TestARefusedSendHoldsAndPushesNothing(t *testing.T) {
 
 		if _, found := fixture.current.Handle(context.Background(), GetCurrentMessageQuery{Cursor: 0}); found {
 			t.Errorf("%s: a refused send left a message held", testCase.name)
+		}
+
+		if len(fixture.logs.Recorded()) != 0 {
+			t.Errorf("%s: the refused send filed a log entry although nothing was sent", testCase.name)
+		}
+	}
+}
+
+// A send the server accepted files one entry in the server log, naming what the server
+// stored rather than what was typed: the trace is the record of what reached the
+// listening screens, so it carries the stored words.
+func TestASentMessageFilesOneLogEntryNamingWhatWasStored(t *testing.T) {
+	fixture := newMessageFixture()
+
+	_, err := fixture.send.Handle(context.Background(), SendMessageCommand{Text: "  hello\u0000world  "})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	entries := fixture.logs.Recorded()
+	if len(entries) != 1 {
+		t.Fatalf("the send filed %d log entries, want exactly one", len(entries))
+	}
+
+	entry := entries[0]
+
+	if entry.Level != domain.LogLevelInfo {
+		t.Errorf("the entry was filed at level %q, want info", entry.Level)
+	}
+
+	if entry.Source != domain.LogSourceAdmin {
+		t.Errorf("the entry was filed under source %q, want admin", entry.Source)
+	}
+
+	if !entry.DateTime.Equal(fixture.clock.Now()) {
+		t.Errorf("the entry was filed at %v, want the clock's now", entry.DateTime)
+	}
+
+	if entry.Message != `a message was sent to listening screens: "hello world"` {
+		t.Errorf("the entry says %q, want the stored text named", entry.Message)
+	}
+}
+
+// A send whose window was named files the window in its entry too, in the words the
+// form itself uses.
+func TestASendNamesItsWindowInTheLogEntry(t *testing.T) {
+	cases := []struct {
+		name string
+		cmd  SendMessageCommand
+		want string
+	}{
+		{
+			"both instants",
+			SendMessageCommand{
+				Text:      "storm warning",
+				NotBefore: time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC),
+				NotAfter:  time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC),
+			},
+			`a message was sent to listening screens: "storm warning" (show from 2026-12-08 13:00:00 until 2026-12-08 15:00:00)`,
+		},
+		{
+			"a show from alone",
+			SendMessageCommand{
+				Text:      "storm warning",
+				NotBefore: time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC),
+			},
+			`a message was sent to listening screens: "storm warning" (show from 2026-12-08 13:00:00)`,
+		},
+		{
+			"a show until alone",
+			SendMessageCommand{
+				Text:     "storm warning",
+				NotAfter: time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC),
+			},
+			`a message was sent to listening screens: "storm warning" (show until 2026-12-08 15:00:00)`,
+		},
+	}
+
+	for _, testCase := range cases {
+		fixture := newMessageFixture()
+
+		_, err := fixture.send.Handle(context.Background(), testCase.cmd)
+		if err != nil {
+			t.Fatalf("%s: Handle: %v", testCase.name, err)
+		}
+
+		entries := fixture.logs.Recorded()
+		if len(entries) != 1 {
+			t.Fatalf("%s: the send filed %d log entries, want exactly one", testCase.name, len(entries))
+		}
+
+		if entries[0].Message != testCase.want {
+			t.Errorf("%s: the entry says %q, want %q", testCase.name, entries[0].Message, testCase.want)
 		}
 	}
 }

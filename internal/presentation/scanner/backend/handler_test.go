@@ -409,7 +409,7 @@ func TestAPullIsAnsweredWithTheCurrentMessageUntilTheCursorReachesIt(t *testing.
 
 	f.expectOn(t, conn)
 
-	sent, err := application.NewSendMessageHandler(w.messages).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"})
+	sent, err := application.NewSendMessageHandler(w.messages, f.logs, w.clock).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"})
 	if err != nil {
 		t.Fatalf("the send was refused: %v", err)
 	}
@@ -450,7 +450,7 @@ func TestAPullWithACursorTheServerCannotReadIsAnsweredAsIfTheCursorWereZero(t *t
 
 	f.expectOn(t, conn)
 
-	sent, err := application.NewSendMessageHandler(w.messages).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"})
+	sent, err := application.NewSendMessageHandler(w.messages, f.logs, w.clock).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"})
 	if err != nil {
 		t.Fatalf("the send was refused: %v", err)
 	}
@@ -487,7 +487,7 @@ func TestThePullAnswersTheEarliestOpeningDeliverableMessage(t *testing.T) {
 
 	f.expectOn(t, conn)
 
-	send := application.NewSendMessageHandler(w.messages)
+	send := application.NewSendMessageHandler(w.messages, f.logs, w.clock)
 
 	laterOpening := wiredClockTime.Add(2 * time.Hour)
 	earlierOpening := wiredClockTime.Add(time.Hour)
@@ -586,7 +586,7 @@ func TestAnImmediateMessageFrameCarriesNoWindowOpening(t *testing.T) {
 
 	f.expectOn(t, conn)
 
-	sent, err := application.NewSendMessageHandler(w.messages).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"})
+	sent, err := application.NewSendMessageHandler(w.messages, f.logs, w.clock).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"})
 	if err != nil {
 		t.Fatalf("the send was refused: %v", err)
 	}
@@ -639,7 +639,7 @@ func TestAPullRidesTheAccessGateOnARestrictedServer(t *testing.T) {
 
 	f.expectOn(t, conn)
 
-	if _, err := application.NewSendMessageHandler(w.messages).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"}); err != nil {
+	if _, err := application.NewSendMessageHandler(w.messages, f.logs, w.clock).Handle(context.Background(), application.SendMessageCommand{Text: "Maintenance tonight"}); err != nil {
 		t.Fatalf("the send was refused: %v", err)
 	}
 

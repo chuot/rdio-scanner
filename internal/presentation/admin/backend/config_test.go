@@ -169,7 +169,7 @@ func (fixture *adminFixture) buildRoutes() http.Handler {
 		Logout:               application.NewAdminLogoutHandler(fixture.tokens, fixture.logs, fixture.clock),
 		Logs:                 fixture.logs,
 		Clock:                fixture.clock,
-		Message:              application.NewSendMessageHandler(messages),
+		Message:              application.NewSendMessageHandler(messages, fixture.logs, fixture.clock),
 		ListMessages:         application.NewListMessagesHandler(messages),
 		DeleteMessage:        application.NewDeleteMessageHandler(messages),
 		SearchLogs:           application.NewSearchLogsHandler(fixture.logs, fixture.clock),
