@@ -793,10 +793,12 @@ rdio-admin .rdio-dashboard-summary {
 }
 
 /* The 24 hours. The list is the chart: every item names its hour and its count in words, so the chart says
-   what it says to an operator who is not looking at it. The bar is the shape a sighted operator reads
-   across the twenty-four items, and it is hidden from the operator who is reading the list. Its floor is
-   what keeps an empty hour a stub on the page instead of a gap an operator has to interpret, and its
-   outline is what keeps it a bar when the fill is taken away. */
+   what it says to an operator who is not looking at it. The three children share the item's one row —
+   each states its column and the row — so the bar an operator reads across sits beside the hour it
+   measures. The bar is the shape a sighted operator reads across the twenty-four items, and it is
+   hidden from the operator who is reading the list. Its floor is what keeps an empty hour a stub on
+   the page instead of a gap an operator has to interpret, and its outline is what keeps it a bar when
+   the fill is taken away. */
 rdio-admin .rdio-dashboard-hours {
   display: grid;
   gap: var(--rdio-space-1);
@@ -816,11 +818,13 @@ rdio-admin .rdio-dashboard-hour {
   font-family: var(--rdio-mono);
   font-size: 13px;
   grid-column: 1;
+  grid-row: 1;
 }
 
 rdio-admin .rdio-dashboard-count {
   font-size: 13px;
   grid-column: 2;
+  grid-row: 1;
 }
 
 rdio-admin .rdio-dashboard-bar {
@@ -828,6 +832,7 @@ rdio-admin .rdio-dashboard-bar {
   border: 1px solid var(--rdio-border);
   border-radius: var(--rdio-radius-row);
   grid-column: 3;
+  grid-row: 1;
   height: var(--rdio-space-3);
   min-width: var(--rdio-space-1);
   transition: width 120ms ease-out;
