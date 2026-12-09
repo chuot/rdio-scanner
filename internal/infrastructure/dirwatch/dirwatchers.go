@@ -547,6 +547,15 @@ func (w *watch) register(ctx context.Context, path string) {
 
 // ingest reads one file and hands what it found to the ingest path.
 func (w *watch) ingest(ctx context.Context, path string) {
+	// The read outlives the cycle that found it. A save's stop closes the subscriptions and
+	// cancels the context the watching runs on, but a recording already claimed here is
+	// halfway through being ingested: the ingest path stores the call, writes its report,
+	// and converts its audio under this context, and the recording is deleted after the
+	// handover whatever became of the call. So the work is detached from that
+	// cancellation, the way the delayer's hold is detached from the cycle that scheduled
+	// it — the watching ends, the recording finishes.
+	ctx = context.WithoutCancel(ctx)
+
 	extracted, recognized, err := w.parsers.Extract(ctx, w.dirwatch, path)
 
 	if err != nil {
