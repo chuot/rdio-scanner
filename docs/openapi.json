@@ -50,6 +50,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Exchange the administrator password for a JWT. Rate limited to three attempts per address, cleared on success."
@@ -73,6 +76,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "End an administrator session. The token is presented raw in the Authorization header, without a Bearer prefix."
@@ -103,6 +109,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read the whole configuration in the legacy shape. A websocket upgrade on this path is taken over as the administrator configuration socket instead."
@@ -147,6 +156,9 @@
           },
           "417": {
             "description": "Persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Save the whole configuration in the legacy shape. A saved configuration is announced to every open administrator configuration socket."
@@ -250,6 +262,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read one configuration section as the administrator page edits it. A websocket upgrade on a section path is refused."
@@ -389,6 +404,9 @@
           },
           "417": {
             "description": "Persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Save one configuration section. A section that changed on the server since it was read is refused with 417. The systems section submits the system row's own fields, including its blacklist of talkgroup references: the sites, talkgroups, and units under a system belong to their own per-level endpoints, and a submitted entry that names them is read and ignored. The answer is the section as an administrator is shown it, so it carries each system's stored levels."
@@ -438,6 +456,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read the sites of one system."
@@ -491,6 +512,9 @@
           },
           "417": {
             "description": "Persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Save the sites of one system. A level that changed on the server since it was read is refused with 417."
@@ -540,6 +564,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read the talkgroups of one system."
@@ -600,6 +627,9 @@
           },
           "417": {
             "description": "Persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Save the talkgroups of one system. The body is the list of rows, or the object naming the rows beside the system's whole blacklist: the rows and that list are stored in one save, so the talkgroup a section drops and the entry that refuses it cannot be saved apart. A level that changed on the server since it was read is refused with 417."
@@ -649,6 +679,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read the units of one system."
@@ -702,6 +735,9 @@
           },
           "417": {
             "description": "Persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Save the units of one system. A level that changed on the server since it was read is refused with 417."
@@ -738,6 +774,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read the audio alert files the server carries, keyed by name."
@@ -784,6 +823,9 @@
           },
           "417": {
             "description": "Search failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Search the log view: one page of entries with the filters the administrator log panel sends."
@@ -817,6 +859,9 @@
           },
           "417": {
             "description": "Status read failure."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read the live status of this server. The administrator's landing page is built from this read alone. It answers GET and nothing else: it reads, and a page that could write through it would be a page that could stop the server."
@@ -852,7 +897,7 @@
             "description": "Stored settings read failure."
           },
           "503": {
-            "description": "The server is shutting down."
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read the MCP Server section: the switch and the administrator API key the section shows in its field. The key is the credential the model context protocol surface's administrator tier takes."
@@ -902,7 +947,7 @@
             "description": "The save is refused: the body carries no key, and the server refuses a keyless save."
           },
           "503": {
-            "description": "The server is shutting down."
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Save the MCP Server section. The switch takes effect the moment the save lands, with no restart either way: the server reads the stored settings on every request to the surface. The key the body carries replaces the stored one, and the old key is refused at once."
@@ -935,7 +980,7 @@
             "description": "Method not answered by this endpoint."
           },
           "503": {
-            "description": "The server is shutting down."
+            "description": "the request could not be finished in time"
           }
         },
         "description": "List every capability the model context protocol surface carries, read live from the capability catalog so the list cannot drift from what the server answers. The list is served with the switch off: it names what the surface carries, and the section shows it either way."
@@ -982,6 +1027,9 @@
           },
           "417": {
             "description": "Current password invalid or persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Change the administrator password. The current password is checked first."
@@ -1015,6 +1063,9 @@
           },
           "417": {
             "description": "Persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Read every message the server holds for the section's list, newest send first: each row carries the identifier a delete names and a clone carries, the text, the instant the message was sent, and the window's bounds only where the message's window names them."
@@ -1056,6 +1107,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Hold the submitted message for the listeners' screens. The server saves every message in its store, so a restart loses none: a message with no window goes at once, and a message with a window waits for its opening, messages reaching the screens one at a time in the order their windows open. The listeners receive the message as the MSG frame of the listener protocol. The text is trimmed of surrounding spaces and capped at 1000 characters; the window bounds are optional instants, and a bound the server cannot read is no bound."
@@ -1085,6 +1139,9 @@
           },
           "417": {
             "description": "Persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Remove the message the identifier names, by the identifier the send was answered with. An identifier the server does not hold — one long gone, or one the path does not even carry as a number — is answered with not-found rather than a pretended removal."
@@ -1124,6 +1181,9 @@
           },
           "417": {
             "description": "Validation or persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Add an access user to the access list, or update the one with the id it names."
@@ -1172,6 +1232,9 @@
           },
           "417": {
             "description": "Persistence failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Remove from the access list the user with the id it names."
@@ -1226,6 +1289,9 @@
           },
           "417": {
             "description": "History read failure"
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         }
       }
@@ -1278,6 +1344,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         }
       }
@@ -1373,6 +1442,9 @@
           },
           "405": {
             "description": "Method not answered by this endpoint."
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         }
       }
@@ -1560,6 +1632,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Upload one recorded call as a multipart form. The key field carries the apikey credential that scopes the systems and talkgroups the upload may write to."
@@ -1753,6 +1828,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Upload one trunk-recorder call: the JSON sidecar in the meta field, the recording in the audio field, and the key field carrying the apikey credential."
@@ -1800,7 +1878,7 @@
             "description": "The body does not carry the content type the message asks for."
           },
           "503": {
-            "description": "The server is shutting down."
+            "description": "the request could not be finished in time"
           }
         },
         "description": "The model context protocol surface, the entry point a session opens: one JSON-RPC 2.0 message per request. The administrator API key from the MCP Server section opens the administrator tier, a listener access code the read-only one. While the section's switch is off the path answers as any unmatched path does: the server reads the stored switch on every request, so a save takes effect at once, with no restart either way."
@@ -1836,7 +1914,7 @@
             "description": "The session the Mcp-Session-Id header names is unknown or closing."
           },
           "503": {
-            "description": "The server is shutting down."
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Open the server-sent event stream of one session, the way the session hears the server without asking."
@@ -1865,7 +1943,7 @@
             "description": "The session the Mcp-Session-Id header names is unknown or closing."
           },
           "503": {
-            "description": "The server is shutting down."
+            "description": "the request could not be finished in time"
           }
         },
         "description": "Close the session the Mcp-Session-Id header names, ending its stream and forgetting its state."
@@ -1886,6 +1964,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         }
       }
@@ -1906,6 +1987,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         }
       }
@@ -1925,6 +2009,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "the request could not be finished in time"
           }
         }
       }
@@ -2293,14 +2380,8 @@
           "branding": {
             "type": "string"
           },
-          "dimmerDelay": {
-            "type": "integer"
-          },
           "disableDuplicateDetection": {
             "type": "boolean"
-          },
-          "duplicateDetectionTimeFrame": {
-            "type": "integer"
           },
           "email": {
             "type": "string"
@@ -2311,9 +2392,6 @@
           "maxClients": {
             "type": "integer"
           },
-          "playbackGoesLive": {
-            "type": "boolean"
-          },
           "pruneDays": {
             "type": "integer"
           },
@@ -2321,9 +2399,6 @@
             "type": "boolean"
           },
           "sortTalkgroups": {
-            "type": "boolean"
-          },
-          "time12hFormat": {
             "type": "boolean"
           }
         },
@@ -2582,6 +2657,35 @@
               "warn"
             ]
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "server",
+              "config",
+              "dirwatch",
+              "downstream",
+              "delayer",
+              "ingest",
+              "login",
+              "access",
+              "livefeed",
+              "ffmpeg",
+              "upload",
+              "prune",
+              "logs",
+              "database",
+              "admin",
+              "mcp",
+              "maintenance",
+              "calls",
+              "legacy"
+            ],
+            "description": "The part of the server that wrote the entries to match. The search refuses a source outside this vocabulary rather than ignoring it."
+          },
+          "text": {
+            "type": "string",
+            "description": "The case-insensitive text the entry's message must contain."
+          },
           "limit": {
             "type": "integer"
           },
@@ -2604,7 +2708,10 @@
             "format": "date-time"
           },
           "level": {
-            "type": "integer"
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
           },
           "message": {
             "type": "string"
@@ -2628,11 +2735,28 @@
           "options": {
             "$ref": "#/components/schemas/LogsQueryRequest"
           },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LogSourceCount"
+            }
+          },
           "logs": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Log"
             }
+          }
+        }
+      },
+      "LogSourceCount": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
           }
         }
       },

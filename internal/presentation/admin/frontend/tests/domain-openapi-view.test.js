@@ -224,7 +224,7 @@ test('the capture endpoint lists the form fields the contract describes, and mar
 test('every response code the contract states is listed with its description', () => {
   const endpoint = endpointOf(buildOpenApiGroups(contract), '/api/admin/login', 'POST');
 
-  assert.deepEqual(endpoint.responses.map((r) => r.code), ['200', '400', '401', '405']);
+  assert.deepEqual(endpoint.responses.map((r) => r.code), ['200', '400', '401', '405', '503']);
 
   for (const response of endpoint.responses) {
     assert.notEqual(response.description, undefined, `response ${response.code} states no description`);
