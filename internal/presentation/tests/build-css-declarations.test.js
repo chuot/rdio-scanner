@@ -157,24 +157,21 @@ describe('build — the administration stylesheet as the build emits it', () => 
         );
     });
 
-    // The one declaration standing between a paragraph and the whole width of a wide screen. It is a measure the
-    // browser has to receive inside the block that opens where the content column stops growing: read loose at
-    // every width it would hold a narrow screen's paragraphs back too.
-    it('carries the paragraph measure from the width the content column stops at', async () => {
+    // The one declaration the bundle must not carry: the paragraph measure the sheet held until the
+    // owner found the capped paragraph wrapping short with the card's room beside it. The built sheet
+    // is read for it wherever the build could have put it — loose or inside a media block — because a
+    // measure read loose at every width would hold a narrow screen's paragraphs back too.
+    it('carries no paragraph measure anywhere in the bundle', async () => {
         const css = await builtStylesheet();
 
-        const measureBlock = mediaBlock(css, 'min-width:1200px');
-
-        assert.ok(measureBlock, 'the built stylesheet carries no @media block that starts at 1200 px; the measure the page holds its paragraphs to is nowhere in the bundle');
-
         assert.ok(
-            measureBlock.includes('max-width:70ch'),
-            `the built 1200 px block is ${JSON.stringify(measureBlock.slice(0, 220))}; the declaration that holds a paragraph to 70ch did not survive the build`,
+            !css.includes('70ch'),
+            `the built stylesheet carries a 70ch measure (${JSON.stringify(css.slice(Math.max(0, css.indexOf('70ch') - 120), css.indexOf('70ch') + 40))}); the paragraph measure the owner had removed is back in the bundle`,
         );
 
         assert.ok(
-            measureBlock.includes('p{max-width:70ch'),
-            `the built 1200 px block carries no measure on a paragraph (${JSON.stringify(measureBlock.slice(0, 220))}); the 70ch landed on something other than the page's paragraphs`,
+            !mediaBlock(css, 'min-width:1200px'),
+            'the built stylesheet carries an @media block that starts at 1200 px: the measure opened there and is gone, so a block at that width carries a paragraph cap under a name the reading above does not search for',
         );
     });
 });
