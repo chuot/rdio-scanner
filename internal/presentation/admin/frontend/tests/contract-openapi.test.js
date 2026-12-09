@@ -228,7 +228,7 @@ test('raw-JWT bearer-less security scheme is declared and applied', () => {
   assert.equal(scheme?.name, 'Authorization');
 
   // no admin JWT: login, the capture endpoints with their apikey form field, the static
-  // applications; call history also takes a listener access code
+  // applications; call history takes the admin JWT, the access code, and the MCP key
   const NO_TOKEN = ['/api/admin/login', '/api/call-upload', '/api/trunk-recorder-call-upload'];
   const PUBLIC = ['/', '/admin', '/admin/'];
 
@@ -249,9 +249,9 @@ test('raw-JWT bearer-less security scheme is declared and applied', () => {
       }
 
       if (CALL_PATHS[path]) {
-        // the document names both principals, adminJwt and accessCode, not one credential
-        assert.deepEqual(operation.security, [{ adminJwt: [] }, { accessCode: [] }],
-          `${method.toUpperCase()} ${path} must accept the access code beside the admin JWT`);
+        // the document names three credentials, adminJwt, accessCode, and adminMcpKey
+        assert.deepEqual(operation.security, [{ adminJwt: [] }, { accessCode: [] }, { adminMcpKey: [] }],
+          `${method.toUpperCase()} ${path} must accept the admin JWT, the access code, and the MCP key`);
         continue;
       }
 
@@ -382,7 +382,7 @@ test('the two static applications and the admin redirect are documented', () => 
 });
 
 // CALL_PATHS put the recorded call history on HTTP, answering a listener access code
-// with the admin JWT opening the whole history beside it
+// and the MCP key with the admin JWT opening the whole history beside them
 const CALL_PATHS = {
   '/api/calls/search': ['post'],
   '/api/calls/{callId}': ['get'],
@@ -408,14 +408,14 @@ test('the listener access code is declared as a security scheme', () => {
   assert.equal(scheme.name, 'X-Access-Code');
 });
 
-test('the call history endpoints accept the access code and the administrator session', () => {
+test('the call history endpoints accept the access code, the administrator session, and the MCP administrator key', () => {
   for (const [path, methods] of Object.entries(CALL_PATHS)) {
     for (const method of methods) {
       const operation = doc.paths?.[path]?.[method];
 
       assert.ok(operation, `missing ${method.toUpperCase()} ${path}`);
-      assert.deepEqual(operation.security, [{ adminJwt: [] }, { accessCode: [] }],
-        `${method.toUpperCase()} ${path} must accept both credentials`);
+      assert.deepEqual(operation.security, [{ adminJwt: [] }, { accessCode: [] }, { adminMcpKey: [] }],
+        `${method.toUpperCase()} ${path} must accept all three credentials`);
     }
   }
 });
