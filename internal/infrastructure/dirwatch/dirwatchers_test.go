@@ -1756,3 +1756,40 @@ func TestARecordingHalfwayThroughBeingIngestedWhenTheWatchersAreStoppedIsNotCutO
 		t.Errorf("the handover a save found running sees %v when it is let carry on, want the save to leave a running handover alone: the ingest path stores the call through that context and converts its audio under it, and the watch deletes the recording it was reading either way", err)
 	}
 }
+
+// The startup pass reads the recordings that were already in the directory when the watchers
+// started, and hands each one over on the same context the save cancels — so a configuration
+// save that lands while the pass is standing in a handover cuts that handover off the same way
+// the settle timer's read is cut off, and the recording is deleted either way.
+func TestARecordingTheStartupPassIsReadingIsNotCutOffWhenTheWatchersAreStopped(t *testing.T) {
+	t.Parallel()
+
+	sink := newHeldSink()
+
+	// The recording is in the directory before the watchers start, which is what makes the
+	// startup pass — not a notification — the one that reads it.
+	directory := t.TempDir()
+	putRecording(t, directory, recordedFile)
+
+	watched := watchingOverWithSink(t, directory, nil, sink)
+
+	// The startup pass waits out the settle delay before reading, so the handover arrives on
+	// its own; the deadline is the ceiling, not the expectation.
+	select {
+	case <-sink.started:
+
+	case <-time.After(30 * time.Second):
+		t.Fatalf("the watch never began reading %q, want the startup pass to hand it over", recordedFile)
+	}
+
+	// A configuration save, while the startup pass's handover is still running.
+	watched.watchers.Stop(context.Background())
+
+	close(sink.finish)
+
+	ctx := <-sink.seen
+
+	if err := ctx.Err(); err != nil {
+		t.Errorf("the handover the startup pass was standing in sees %v when it is let carry on, want the save to leave a running handover alone: the ingest path stores the call through that context and converts its audio under it, and the watch deletes the recording it was reading either way", err)
+	}
+}
