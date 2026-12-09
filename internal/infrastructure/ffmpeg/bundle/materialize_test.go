@@ -381,3 +381,103 @@ func TestAMaterializeRefusesAFolderOtherAccountsCanWriteInto(t *testing.T) {
 			filepath.Base(ffmpegPath), info.Mode().Perm())
 	}
 }
+
+// TestAMaterializeRefusesASymlinkAtTheFolder: the folder has one name in the
+// system's shared temp directory, so any account on the host can name it
+// first — including as a link to a folder of its own. A folder behind a
+// link the server did not make is not a folder the server can own: under
+// the account the documented install runs (root), a chmod follows the
+// link and the folder the link points at stays under its own owner's
+// control whatever the mode reads. The server says so, and writes nothing
+// through the link.
+func TestAMaterializeRefusesASymlinkAtTheFolder(t *testing.T) {
+	bundle := aBundle(t, "linux-amd64", "the ffmpeg", "the ffprobe")
+
+	base := t.TempDir()
+
+	target := filepath.Join(base, "somewhere-else")
+
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatalf("the test cannot make the folder the link points at: %v", err)
+	}
+
+	link := filepath.Join(base, "rdio-scanner.ffmpeg")
+
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatalf("the test cannot plant its symlink: %v", err)
+	}
+
+	if _, _, err := bundle.Materialize(link); err == nil {
+		t.Fatal("materializing into a folder that is a symlink reported no failure: the server is not running its programs from a folder behind a link it did not make")
+	}
+
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		t.Fatalf("the test cannot read the folder the link points at: %v", err)
+	}
+
+	if len(entries) != 0 {
+		t.Errorf("the server wrote %d files through the link it did not make; the folder the link points at is to be left untouched", len(entries))
+	}
+}
+
+// TestAMaterializeClosesAFolderItOwnsToEveryOtherAccount: a folder this
+// account made but left open to every account is one the server can close.
+// The server narrows a folder it owns to its own before it writes its
+// programs into it, so no other account on the host can plant a program
+// for this server to run — write permission on the folder is enough to
+// replace a program inside it, and the program file's own mode and owner
+// protect nothing once the folder is open.
+func TestAMaterializeClosesAFolderItOwnsToEveryOtherAccount(t *testing.T) {
+	bundle := aBundle(t, "linux-amd64", "the ffmpeg", "the ffprobe")
+
+	dir := filepath.Join(t.TempDir(), "rdio-scanner.ffmpeg")
+
+	if err := os.Mkdir(dir, 0777); err != nil {
+		t.Fatalf("the test cannot make the folder: %v", err)
+	}
+
+	// Whatever this account's umask is, the folder has to start open to
+	// every account: the narrowing is the server's answer, not the umask's.
+	if err := os.Chmod(dir, 0777); err != nil {
+		t.Fatalf("the test cannot open the folder to every account: %v", err)
+	}
+
+	if _, _, err := bundle.Materialize(dir); err != nil {
+		t.Fatalf("materializing into a folder this account owns should succeed: %v", err)
+	}
+
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("the folder the server wrote its programs into cannot be read: %v", err)
+	}
+
+	if info.Mode().Perm() != 0700 {
+		t.Errorf("the folder is mode %o, want 0700: a folder the server runs its programs from is closed to every other account on the host",
+			info.Mode().Perm())
+	}
+}
+
+// TestAMaterializeMakesItsFolderOneNoOtherAccountCanWriteInto: the folder
+// the server makes for itself is closed to every other account from the
+// moment it exists, whatever the umask of the account that starts the
+// server happened to be.
+func TestAMaterializeMakesItsFolderOneNoOtherAccountCanWriteInto(t *testing.T) {
+	bundle := aBundle(t, "linux-amd64", "the ffmpeg", "the ffprobe")
+
+	dir := filepath.Join(t.TempDir(), "rdio-scanner.ffmpeg")
+
+	if _, _, err := bundle.Materialize(dir); err != nil {
+		t.Fatalf("materializing into a folder that does not exist yet should succeed: %v", err)
+	}
+
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("the folder the server made cannot be read: %v", err)
+	}
+
+	if info.Mode().Perm() != 0700 {
+		t.Errorf("the folder the server made is mode %o, want 0700: the server does not leave a folder another account can write into behind it",
+			info.Mode().Perm())
+	}
+}

@@ -43,6 +43,11 @@ type program struct {
 // The programs are named after the ffmpeg release they are, so an upgrade writes a new file instead
 // of replacing one another server may be running. A program that is already the right one is left
 // alone, so a server that restarts does not rewrite a binary a running one is using.
+//
+// The folder is the server's own before anything is written into it: a folder that is a symlink or
+// that another account owns is refused, and the folder that stays is closed to every other account.
+// A refusal is an answer the server already knows how to take — it converts with the ffmpeg its
+// host installs.
 func (b Bundle) Materialize(dir string) (string, string, error) {
 	if b.files == nil {
 		return "", "", errors.New("this server carries no ffmpeg bundle to write out")
@@ -53,8 +58,32 @@ func (b Bundle) Materialize(dir string) (string, string, error) {
 		return "", "", err
 	}
 
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", "", fmt.Errorf("the server cannot prepare %s for its ffmpeg: %w", dir, err)
+	}
+
+	// The folder is checked before anything is written into it: the server does not
+	// run its programs from a folder behind a link it did not make — under the account
+	// the documented install runs, a chmod follows the link and the folder on the other
+	// end stays under its own owner's control — nor from a folder another account owns,
+	// whose owner's write bit survives any chmod whatever the mode reads. What stays is
+	// narrowed to 0700, whether the server made it or adopted it, so no other account on
+	// the host can plant a program for this server to run.
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return "", "", fmt.Errorf("the server cannot inspect %s: %w", dir, err)
+	}
+
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", "", fmt.Errorf("%s is a symlink the server did not make; the server will not run its programs from a folder behind a link it did not make", dir)
+	}
+
+	if err := refuseFolderOwnedByAnotherAccount(info); err != nil {
+		return "", "", fmt.Errorf("the server will not run its programs from %s: %w", dir, err)
+	}
+
+	if err := os.Chmod(dir, 0700); err != nil {
+		return "", "", fmt.Errorf("the server cannot close %s to every other account: %w", dir, err)
 	}
 
 	version := ReadManifest().FFmpeg
@@ -83,6 +112,24 @@ func (b Bundle) Materialize(dir string) (string, string, error) {
 	}
 
 	return written[0], written[1], nil
+}
+
+// refuseFolderOwnedByAnotherAccount answers whether the folder is one the server may run its
+// programs from: a folder another account owns is a folder that account can write into — its
+// owner's write bit survives any chmod, whatever the mode reads — and the server does not run
+// its programs out of it. The refusal names both numbers, the folder's owner and the server's
+// own uid, because between them they say whose folder the folder is.
+//
+// A system that reports no owner has no answer to give: the check passes it, and the narrowing
+// to 0700 carries the rest. The refusal is never invented from a number nobody reported.
+func refuseFolderOwnedByAnotherAccount(info os.FileInfo) error {
+	owner, named := fileOwnerUID(info)
+
+	if !named || owner == os.Getuid() {
+		return nil
+	}
+
+	return fmt.Errorf("the folder is owned by uid %d and the server runs as uid %d", owner, os.Getuid())
 }
 
 // read decompresses both programs before anything is written. A bundle whose program cannot be read
