@@ -275,7 +275,9 @@ func (t tool) runTest(o options, stdout io.Writer) int {
 
 // runServer compiles the server binary for the target being built. The server
 // embeds both bundles and the ffmpeg, so the tree's state is asked again after
-// those phases write them, and a binary that is current is not compiled again.
+// those phases write them, and a binary that is current — newer than every
+// source and reporting the version this run's release is named for — is not
+// compiled again.
 func (t tool) runServer(o options, version buildinfo.Version, stdout io.Writer) error {
 	state, err := t.state(t.repo, o)
 	if err != nil {
@@ -283,7 +285,14 @@ func (t tool) runServer(o options, version buildinfo.Version, stdout io.Writer) 
 	}
 
 	if state.serverCurrent {
-		return nil
+		reports, err := serverReportsVersion(filepath.Join(t.repo, o.output), version)
+		if err != nil {
+			return err
+		}
+
+		if reports {
+			return nil
+		}
 	}
 
 	s := serverStep(o, t.repo, version)
@@ -292,7 +301,62 @@ func (t tool) runServer(o options, version buildinfo.Version, stdout io.Writer) 
 		return err
 	}
 
+	if err := recordServerVersion(t.repo, o, version); err != nil {
+		return err
+	}
+
 	fmt.Fprintf(stdout, "%-7s %s\n", s.label, s.result)
+
+	return nil
+}
+
+// theVersionRecordOf is the path of the file beside a compiled binary that
+// says the version the binary reports.
+func theVersionRecordOf(output string) string {
+	return output + ".version"
+}
+
+// serverReportsVersion says whether the binary reports the version the run's
+// release is named for. The time check answers whether the binary carries
+// what the tree holds; the record answers whether it reports this version: a
+// binary an earlier run compiled for another version is newer than every
+// source and still not the binary this release ships, because the archive is
+// named for the version and would carry a program that reports another. A
+// binary with no record — one an older tool left behind — keeps the time
+// check's verdict; a record that cannot be read fails the run rather than
+// guessing.
+func serverReportsVersion(binary string, version buildinfo.Version) (bool, error) {
+	body, err := os.ReadFile(theVersionRecordOf(binary))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return true, nil
+		}
+
+		return false, fmt.Errorf("the build cannot read the version record of %s: %w", binary, err)
+	}
+
+	return string(body) == version.String(), nil
+}
+
+// recordServerVersion writes the version a compile stamped into the binary
+// beside it, so the next run can tell whether the binary it would reuse
+// reports the version its release is named for. A step that reported success
+// but left no binary has nothing to record: the compile either writes the
+// binary or fails the step.
+func recordServerVersion(repo string, o options, version buildinfo.Version) error {
+	binary := filepath.Join(repo, o.output)
+
+	if _, err := os.Lstat(binary); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+
+		return fmt.Errorf("the build cannot read %s: %w", binary, err)
+	}
+
+	if err := os.WriteFile(theVersionRecordOf(binary), []byte(version.String()), 0644); err != nil {
+		return fmt.Errorf("the build cannot write the version record of %s: %w", binary, err)
+	}
 
 	return nil
 }
@@ -902,7 +966,8 @@ func cleanTree(repo string) ([]string, error) {
 }
 
 // serverSources is every file the server binary is built from: the Go files,
-// both bundle contents, the declared core version file, and the module files.
+// both webapp bundles, the ffmpeg contents the server embeds, the declared
+// core version file, and the module files.
 func serverSources(repo string) ([]string, error) {
 	var files []string
 
@@ -926,6 +991,22 @@ func serverSources(repo string) ([]string, error) {
 		}); err != nil {
 			return nil, err
 		}
+	}
+
+	// the server embeds the ffmpeg the phase publishes into the tree it
+	// compiles from — the manifest that names the release, and the pair and
+	// notice written into the target's directory — so a binary older than
+	// any of them carries an ffmpeg the release archive's licence does not
+	// name. The directory's Go files belong to the walk above, and the
+	// placeholder a clone carries never changes, as in the webapp bundles.
+	if err := walkFiles(filepath.Join(repo, "internal", "infrastructure", "ffmpeg", "bundle"), func(path string) {
+		if filepath.Base(path) == ".gitkeep" || strings.HasSuffix(path, ".go") {
+			return
+		}
+
+		files = append(files, path)
+	}); err != nil {
+		return nil, err
 	}
 
 	// the reported version is stamped from the declared core and the dependencies

@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"rdio-scanner/internal/infrastructure/ffmpeg/bundle"
 )
@@ -2150,6 +2151,76 @@ func TestAReusedFfmpegIsPublishedTheWayAFreshOneIs(t *testing.T) {
 		if !aFileIsThere(filepath.Join(paths.bundle, name)) {
 			t.Errorf("%s is not in the bundle directory the server embeds", name)
 		}
+	}
+}
+
+// A republish of bytes that did not change leaves the entry standing, time
+// and all: the currency check counts the bundle's contents, so a republish
+// that rewrites identical bytes would make every server stale on every run.
+// An entry whose bytes changed, or that is not there, is written.
+func TestARepublishOfTheSameBytesLeavesTheEntryStanding(t *testing.T) {
+	repo := t.TempDir()
+	manifest := bundle.ReadManifest()
+
+	paths := ffmpegPathsFor(repo, manifest, "linux-arm64")
+
+	if err := os.MkdirAll(paths.cached, 0o755); err != nil {
+		t.Fatalf("the test cannot prepare the cache: %v", err)
+	}
+
+	for _, name := range []string{"ffmpeg.gz", "ffprobe.gz"} {
+		if err := os.WriteFile(filepath.Join(paths.cached, name), []byte("compiled"), 0o644); err != nil {
+			t.Fatalf("the test cannot fill the cache: %v", err)
+		}
+	}
+
+	const published = "the notice this run composes"
+
+	if err := publishFFmpeg(paths, manifest, "linux-arm64", published); err != nil {
+		t.Fatalf("the build refused to publish a compiled ffmpeg: %v", err)
+	}
+
+	// The times pinned to the past, so a rewrite is visible: an identical
+	// republish has to leave every entry standing exactly as it is.
+	stood := time.Now().Add(-time.Hour)
+
+	for _, name := range []string{"ffmpeg.gz", "ffprobe.gz", "FFMPEG.txt"} {
+		if err := os.Chtimes(filepath.Join(paths.bundle, name), stood, stood); err != nil {
+			t.Fatalf("the test cannot set the time of %s: %v", name, err)
+		}
+	}
+
+	if err := publishFFmpeg(paths, manifest, "linux-arm64", published); err != nil {
+		t.Fatalf("the build refused to republish the same ffmpeg: %v", err)
+	}
+
+	for _, name := range []string{"ffmpeg.gz", "ffprobe.gz", "FFMPEG.txt"} {
+		info, err := os.Stat(filepath.Join(paths.bundle, name))
+		if err != nil {
+			t.Fatalf("the republish took %s out of the bundle directory: %v", name, err)
+		}
+
+		if !info.ModTime().Equal(stood) {
+			t.Errorf("%s moved on a republish of the same bytes: a run that changes no byte of the ffmpeg would make every server stale", name)
+		}
+	}
+
+	// An entry whose bytes changed is written the way a fresh one is.
+	if err := os.WriteFile(filepath.Join(paths.cached, "ffmpeg.gz"), []byte("recompiled"), 0o644); err != nil {
+		t.Fatalf("the test cannot change the cache: %v", err)
+	}
+
+	if err := publishFFmpeg(paths, manifest, "linux-arm64", published); err != nil {
+		t.Fatalf("the build refused to publish the changed ffmpeg: %v", err)
+	}
+
+	body, err := os.ReadFile(filepath.Join(paths.bundle, "ffmpeg.gz"))
+	if err != nil {
+		t.Fatalf("reading the entry the changed publish wrote: %v", err)
+	}
+
+	if string(body) != "recompiled" {
+		t.Errorf("the bundle holds %q after a publish of changed bytes, want %q", body, "recompiled")
 	}
 }
 
