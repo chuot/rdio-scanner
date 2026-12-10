@@ -128,19 +128,27 @@ func visibleSystems(view domain.Systems, groups domain.Groups, tags domain.Tags)
 				group = labels[0]
 			}
 
+			entry := map[string]any{
+				"id":     talkgroup.TalkgroupRef,
+				"alert":  talkgroup.Alert,
+				"group":  group,
+				"groups": labels,
+				"label":  talkgroup.Label,
+				"name":   talkgroup.Name,
+				"order":  talkgroup.Order,
+				"tag":    tag.Label,
+				"type":   talkgroup.Kind,
+			}
+
+			// The frequency key is named only for a talkgroup the configuration gives one:
+			// version 6.6.3 named no key for a talkgroup it leaves unset, and the native
+			// applications format the zero as the call's frequency when the key is there.
+			if talkgroup.Frequency > 0 {
+				entry["frequency"] = talkgroup.Frequency
+			}
+
 			talkgroups = append(talkgroups, visibleTalkgroup{
-				Entry: map[string]any{
-					"id":        talkgroup.TalkgroupRef,
-					"alert":     talkgroup.Alert,
-					"frequency": talkgroup.Frequency,
-					"group":     group,
-					"groups":    labels,
-					"label":     talkgroup.Label,
-					"name":      talkgroup.Name,
-					"order":     talkgroup.Order,
-					"tag":       tag.Label,
-					"type":      talkgroup.Kind,
-				},
+				Entry:  entry,
 				Ref:    talkgroup.TalkgroupRef,
 				Group:  group,
 				Groups: labels,
