@@ -466,6 +466,11 @@ type uploadedRecording struct {
 	// channels it measured with, written the way a capture client writes them.
 	units       string
 	frequencies string
+
+	// frequency is the single frequency an upload names beside the frequencies list, written after
+	// the list part — the order a 6.6.3 server writes them in when it forwards a call. An empty
+	// string leaves the part out, which is how an upload that names no single frequency posts.
+	frequency string
 }
 
 // uploadRecording posts a recording the way an uploader posts one, and reports how the server answered. The
@@ -520,6 +525,14 @@ func (s *journeyServer) uploadRecording(t *testing.T, upload uploadedRecording) 
 
 		if err := writer.WriteField(list.name, list.value); err != nil {
 			t.Fatalf("writing the %s field: %v", list.name, err)
+		}
+	}
+
+	// The single frequency follows the list it is named beside, which is the order a 6.6.3 server
+	// writes them in when it forwards a call.
+	if upload.frequency != "" {
+		if err := writer.WriteField("frequency", upload.frequency); err != nil {
+			t.Fatalf("writing the frequency field: %v", err)
 		}
 	}
 

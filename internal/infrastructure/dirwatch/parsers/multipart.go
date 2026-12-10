@@ -49,8 +49,11 @@ func truncatedList(field string) string {
 // ApplyMultipart reads one form field of a call upload into the call:
 // every field is optional, an unknown field reads as nothing, and the
 // fields apply in arrival order so a later one writing the same thing
-// wins; the second result is a truncation warning the endpoint files,
-// and a field read whole says nothing.
+// wins. The two frequency fields are the exception: a non-empty
+// frequencies list always stands over the frequency scalar, an empty
+// list erases nothing, and the first scalar stands. The second result is
+// a truncation warning the endpoint files, and a field read whole says
+// nothing.
 func ApplyMultipart(part *multipart.Part, data []byte, call domain.Call) (domain.Call, string) {
 	warning := ""
 
@@ -97,7 +100,10 @@ func ApplyMultipart(part *multipart.Part, data []byte, call domain.Call) (domain
 		}
 
 	case "frequency":
-		if frequency, err := strconv.Atoi(string(data)); err == nil && frequency > 0 {
+		// A single frequency names the call's carrier only while no list has
+		// named one: a frequencies list stands over the scalar whichever part
+		// arrives first, and a scalar that arrives second replaces nothing.
+		if frequency, err := strconv.Atoi(string(data)); err == nil && frequency > 0 && len(call.Frequencies) == 0 {
 			call.Frequencies = []domain.CallFrequency{
 				{
 					Frequency: uint(frequency),
@@ -147,7 +153,11 @@ func ApplyMultipart(part *multipart.Part, data []byte, call domain.Call) (domain
 			frequencies = append(frequencies, frequency)
 		}
 
-		call.Frequencies = frequencies
+		// An empty list names no carrier and replaces nothing; a list that
+		// names carriers replaces what the call carried before.
+		if len(frequencies) > 0 {
+			call.Frequencies = frequencies
+		}
 
 	case "patches", "patched_talkgroups":
 		list, truncated := decodeList(data)
