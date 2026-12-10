@@ -543,6 +543,7 @@ func TestCallPayloadNamesTheNumbersAMaintenanceRunRemovedAsTheRecordedCallHeardT
 	swapped := strings.NewReplacer(
 		`"src":6789`, `"src":1001`,
 		`"src":1514000`, `"src":1002`,
+		`"source":6789`, `"source":1001`,
 	).Replace(got)
 
 	if swapped != want {
