@@ -135,7 +135,8 @@ func TestCallSearchDateMustParse(t *testing.T) {
 
 // TestCallSearchDateWindowIsNotTheLogDateWindow pins the difference between the two
 // history views: the call history runs back a day and stops at the submitted instant,
-// while the log view shifts its window back by the submitted hour and minute as well.
+// while the log window stays on the named day whichever order the results come in. The
+// two windows coincide in ascending order, and stay distinct in descending order.
 func TestCallSearchDateWindowIsNotTheLogDateWindow(t *testing.T) {
 	date := time.Date(2026, 3, 14, 9, 30, 15, 0, time.UTC)
 

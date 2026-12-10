@@ -128,7 +128,8 @@ func (search CallSearch) HasTag() bool {
 // DateWindow returns the inclusive timestamp bounds the date criterion selects, or false
 // when there is no date criterion. This is the call-history window: descending runs back
 // one day from the truncated instant and stops at that instant. The log-search window
-// shifts additionally by the submitted hour and minute; the two rules stay separate.
+// stays on the named day in both orders, so the two windows coincide in ascending order
+// and stay distinct in descending; the two rules stay separate.
 func (search CallSearch) DateWindow() (time.Time, time.Time, bool) {
 	if !search.HasDate() {
 		return time.Time{}, time.Time{}, false
