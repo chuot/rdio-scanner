@@ -344,7 +344,11 @@ function activityCard(snapshot, series) {
 
   const total = series.reduce((sum, hour) => sum + hour.count, 0);
 
-  const hours = series
+  // the list reads newest-first, the hour the read falls in the row an operator meets first; the
+  // copy leaves the series itself oldest-first for the summary sentence below, which names the
+  // busiest hour by its earliest occurrence when two tie
+  const hours = [...series]
+    .reverse()
     .map((hour) => {
       // bar width as a share of the busiest hour
       // the stylesheet floor keeps a zero bar visible as an hour, not a gap
