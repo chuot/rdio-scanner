@@ -132,6 +132,69 @@ func TestCallPayloadCarriesFrequenciesAndOnlyASignalLevelAboveZero(t *testing.T)
 	}
 }
 
+// TestCallPayloadNamesTheFirstCarrierAsTheFrequencyAndNullWhenThereIsNone pins the scalar the
+// native applications read beside the carrier list: the first carrier the call names, and null
+// when it names none. The key is always present, the way the legacy server carried it, so a
+// call naming no carrier still answers the key.
+func TestCallPayloadNamesTheFirstCarrierAsTheFrequencyAndNullWhenThereIsNone(t *testing.T) {
+	call := domain.Call{
+		ID:                 1,
+		Audio:              capturedRecording,
+		PatchTalkgroupRefs: []uint{},
+		Frequencies: []domain.CallFrequency{
+			{Errors: 1, Frequency: 151400000, Offset: 0.5, Spikes: 2},
+			{Errors: 2, Frequency: 151500000, Offset: 1.5, Spikes: 3},
+		},
+	}
+
+	if got := marshal(t, CallPayload{Call: call}); !carriesKey(t, got, "frequency", "151400000") {
+		t.Errorf("a call on two carriers = %s, want \"frequency\":151400000, the first carrier's frequency", got)
+	}
+
+	call.Frequencies = []domain.CallFrequency{}
+
+	if got := marshal(t, CallPayload{Call: call}); !carriesKey(t, got, "frequency", "null") {
+		t.Errorf("a call holding an empty list of carriers = %s, want \"frequency\":null", got)
+	}
+
+	call.Frequencies = nil
+
+	if got := marshal(t, CallPayload{Call: call}); !carriesKey(t, got, "frequency", "null") {
+		t.Errorf("a call naming no carrier = %s, want \"frequency\":null", got)
+	}
+}
+
+// TestCallPayloadNamesTheFirstRadioHeardAsTheSourceAndNullWhenThereWasNone pins the scalar the
+// native applications read beside the list of radios heard: the first radio the call heard, and
+// null when it heard none. A call that heard no radio still answers the key.
+func TestCallPayloadNamesTheFirstRadioHeardAsTheSourceAndNullWhenThereWasNone(t *testing.T) {
+	call := domain.Call{
+		ID:                 1,
+		Audio:              capturedRecording,
+		PatchTalkgroupRefs: []uint{},
+		Units: []domain.CallUnit{
+			{Offset: 0.5, UnitRef: 1001},
+			{Offset: 1.5, UnitRef: 1002},
+		},
+	}
+
+	if got := marshal(t, CallPayload{Call: call}); !carriesKey(t, got, "source", "1001") {
+		t.Errorf("a call that heard two radios = %s, want \"source\":1001, the first radio's reference", got)
+	}
+
+	call.Units = []domain.CallUnit{}
+
+	if got := marshal(t, CallPayload{Call: call}); !carriesKey(t, got, "source", "null") {
+		t.Errorf("a call holding an empty list of radios = %s, want \"source\":null", got)
+	}
+
+	call.Units = nil
+
+	if got := marshal(t, CallPayload{Call: call}); !carriesKey(t, got, "source", "null") {
+		t.Errorf("a call that heard no radio = %s, want \"source\":null", got)
+	}
+}
+
 // TestCallPayloadLeavesOutWhatTheCallDoesNotHave proves site, system, talkgroup,
 // channel type, and units heard appear only when the call has them.
 func TestCallPayloadLeavesOutWhatTheCallDoesNotHave(t *testing.T) {

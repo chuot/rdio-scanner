@@ -29,6 +29,11 @@ import (
 // says is filed under the source the pass writes under, which is one the
 // comparison keeps, so the capture holds it first: it is said before the
 // server has ingested anything.
+//
+// The CAL frames carry the frequency and source scalars beside the lists
+// they derive from. The runs were recorded from a server that named
+// neither key, so the frames hold the version 6.6.3 shape the wire was
+// restored to, rather than an answer a server ever sent.
 var capturedRuns = map[string]string{
 	"dirwatch-autopopulate.json": `{
   "calls": [
@@ -381,8 +386,10 @@ var capturedRuns = map[string]string{
         "audioType": "audio/wav",
         "dateTime": "2026-10-06T12:00:00Z",
         "delayed": false,
+        "frequency": null,
         "id": 1,
         "patches": [],
+        "source": null,
         "system": 10001,
         "talkgroup": 1514000,
         "talkgroupLabel": "Main",
@@ -400,8 +407,10 @@ var capturedRuns = map[string]string{
         "audioType": "audio/mpeg",
         "dateTime": "2026-10-06T12:00:00Z",
         "delayed": false,
+        "frequency": null,
         "id": 2,
         "patches": [],
+        "source": 6789,
         "sources": [
           {
             "pos": 0,

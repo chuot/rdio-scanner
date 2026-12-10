@@ -626,6 +626,90 @@ func TestExtractTrunkRecorderReadsTheCarriersAndRadiosTheSidecarNames(t *testing
 	}
 }
 
+// TestExtractTrunkRecorderStoresTheScalarFrequencyAsTheCallsOneCarrier: a sidecar that names the
+// scalar freq and no freqList stores that frequency as the call's one carrier. The scalar is the
+// sidecar's only statement about carriers, and a call that dropped it would carry no frequency at
+// all.
+func TestExtractTrunkRecorderStoresTheScalarFrequencyAsTheCallsOneCarrier(t *testing.T) {
+	watch := domain.NewDirwatch()
+	watch.Kind = domain.DirwatchTypeTrunkRecorder
+
+	directory := t.TempDir()
+
+	sidecar := filepath.Join(directory, "call.json")
+
+	if err := os.WriteFile(filepath.Join(directory, "call.wav"), recording, 0o644); err != nil {
+		t.Fatalf("writing the recording: %v", err)
+	}
+
+	if err := os.WriteFile(sidecar, []byte(`{
+		"short_name": "Grand Metro",
+		"talkgroup": 1514000,
+		"freq": 1514000,
+		"timestamp": 1791288000000
+	}`), 0o644); err != nil {
+		t.Fatalf("writing the sidecar: %v", err)
+	}
+
+	extracted, _, err := extractWith(t, newParsers(configuredSystems()), watch, sidecar)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	if len(extracted.Call.Frequencies) != 1 {
+		t.Fatalf("the call carriers are %#v, want the one carrier the sidecar's scalar names", extracted.Call.Frequencies)
+	}
+
+	carrier := extracted.Call.Frequencies[0]
+
+	if carrier.Frequency != 1514000 || carrier.Offset != 0 || carrier.Errors != 0 || carrier.Spikes != 0 {
+		t.Errorf("the carrier is %#v, want the sidecar's scalar and nothing else", carrier)
+	}
+}
+
+// TestExtractTrunkRecorderInventsNoExtraCarrierWhenTheSidecarNamesBoth: a sidecar that names the
+// scalar freq beside a freqList keeps the list's entries and invents no carrier of its own. The
+// list is the richer statement of what the sidecar recorded, and the scalar stays out of it.
+func TestExtractTrunkRecorderInventsNoExtraCarrierWhenTheSidecarNamesBoth(t *testing.T) {
+	watch := domain.NewDirwatch()
+	watch.Kind = domain.DirwatchTypeTrunkRecorder
+
+	directory := t.TempDir()
+
+	sidecar := filepath.Join(directory, "call.json")
+
+	if err := os.WriteFile(filepath.Join(directory, "call.wav"), recording, 0o644); err != nil {
+		t.Fatalf("writing the recording: %v", err)
+	}
+
+	if err := os.WriteFile(sidecar, []byte(`{
+		"short_name": "Grand Metro",
+		"talkgroup": 1514000,
+		"freq": 1514000,
+		"freqList": [
+			{"error_count": 1, "freq": 851000000, "pos": 0.5, "spike_count": 2}
+		],
+		"timestamp": 1791288000000
+	}`), 0o644); err != nil {
+		t.Fatalf("writing the sidecar: %v", err)
+	}
+
+	extracted, _, err := extractWith(t, newParsers(configuredSystems()), watch, sidecar)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	if len(extracted.Call.Frequencies) != 1 {
+		t.Fatalf("the call carriers are %#v, want the one entry the sidecar's list names and no extra carrier", extracted.Call.Frequencies)
+	}
+
+	carrier := extracted.Call.Frequencies[0]
+
+	if carrier.Frequency != 851000000 || carrier.Errors != 1 || carrier.Offset != 0.5 || carrier.Spikes != 2 {
+		t.Errorf("the carrier is %#v, want the list's entry whole and the scalar nowhere in it", carrier)
+	}
+}
+
 // TestExtractTrunkRecorderSidecarNamesEachRadioUnderEveryKeyAnUploaderWrites: a sidecar names the
 // radios it heard under whichever key the recorder that wrote it uses, and a name beside the
 // reference is what lets the receiving server call the radio by name.

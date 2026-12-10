@@ -487,6 +487,23 @@ test('one call is documented as metadata, with the recording named and not carri
   assert.ok(refs.includes('CallUnit'), 'CallResponse does not reference CallUnit');
 });
 
+// The call answer always carries the scalar frequency and source beside their lists: the
+// first carrier the call names and the first unit it heard, null when the call names
+// none. The contract names both as required nullable integers, because the server sends
+// them on every answer.
+test('the call metadata names the frequency and source scalars, required and nullable', () => {
+  const call = doc.components?.schemas?.CallResponse;
+
+  assert.ok(call, 'missing schema CallResponse');
+
+  for (const scalar of ['frequency', 'source']) {
+    assert.deepEqual(call.properties?.[scalar]?.type, ['integer', 'null'],
+      `CallResponse does not name the ${scalar} scalar as a nullable integer`);
+    assert.ok(call.required?.includes(scalar),
+      `CallResponse does not require the ${scalar} scalar: the answers always carry it`);
+  }
+});
+
 test('the recording is documented as its own entry point, range requests included', () => {
   const get = doc.paths?.['/api/calls/{callId}/audio']?.get;
 

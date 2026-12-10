@@ -31,7 +31,7 @@ type CallPayload struct {
 }
 
 // MarshalJSON writes the call. The keys come out sorted, as the
-// legacy map produced them, and clients read those bytes. Seven
+// legacy map produced them, and clients read those bytes. Nine
 // keys are always present; the rest appear only with their
 // value.
 func (payload CallPayload) MarshalJSON() ([]byte, error) {
@@ -57,7 +57,7 @@ func (payload CallMetadataPayload) MarshalJSON() ([]byte, error) {
 }
 
 // callPayloadMap builds the call as the wire carries it, as a map, because the
-// legacy server built it from a map and clients read those bytes. Seven keys are
+// legacy server built it from a map and clients read those bytes. Nine keys are
 // always present, the rest only with their value.
 func callPayloadMap(call domain.Call) map[string]any {
 	body := map[string]any{
@@ -68,6 +68,21 @@ func callPayloadMap(call domain.Call) map[string]any {
 		"dateTime":  call.Timestamp.Format(time.RFC3339),
 		"delayed":   call.Delayed,
 		"patches":   call.PatchTalkgroupRefs,
+	}
+
+	// frequency and source are the scalars the legacy server carried beside
+	// the lists, and clients read them on every call. Both keys are always
+	// present, each null when its list is empty.
+	if len(call.Frequencies) > 0 {
+		body["frequency"] = call.Frequencies[0].Frequency
+	} else {
+		body["frequency"] = nil
+	}
+
+	if len(call.Units) > 0 {
+		body["source"] = call.Units[0].UnitRef
+	} else {
+		body["source"] = nil
 	}
 
 	if len(call.Frequencies) > 0 {

@@ -3180,6 +3180,8 @@
         "required": [
           "id",
           "dateTime",
+          "frequency",
+          "source",
           "audioName",
           "audioType",
           "audioUrl"
@@ -3238,6 +3240,20 @@
             "items": {
               "$ref": "#/components/schemas/CallFrequency"
             }
+          },
+          "frequency": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The frequency in hertz of the first carrier the call names. A call that names no carrier carries null."
+          },
+          "source": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The reference of the first unit the call heard. A call that heard no unit carries null."
           },
           "sources": {
             "type": "array",
