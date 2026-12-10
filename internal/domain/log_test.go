@@ -112,10 +112,11 @@ func TestLogSearchLevelFilter(t *testing.T) {
 	}
 }
 
-// TestLogSearchDateWindowDependsOnSortDirection pins a legacy asymmetry: the day the
-// date filter selects is a full 24 hours from the truncated timestamp when sorting
-// ascending, but is shifted back by the submitted time of day when sorting descending.
-func TestLogSearchDateWindowDependsOnSortDirection(t *testing.T) {
+// TestLogSearchDateWindowDoesNotDependOnSortDirection pins that the log search's date
+// window is the same in both sort orders: the submitted instant truncated to the minute,
+// running forward a full day. The order entries arrive in decides the order, not which
+// entries match.
+func TestLogSearchDateWindowDoesNotDependOnSortDirection(t *testing.T) {
 	date := time.Date(2026, 3, 14, 9, 30, 15, 500, time.UTC)
 
 	ascending := LogSearch{Date: date, Ascending: true}
@@ -137,12 +138,8 @@ func TestLogSearchDateWindowDependsOnSortDirection(t *testing.T) {
 
 	from, to, _ = descending.DateWindow()
 
-	// 24 hours back, then back again by the submitted hour and minute.
-	wantFrom = time.Date(2026, 3, 13, 9, 30, 0, 0, time.UTC).Add(-9*time.Hour - 30*time.Minute)
-	wantTo = wantFrom.Add(24*time.Hour - time.Millisecond - 9*time.Hour - 30*time.Minute)
-
 	if !from.Equal(wantFrom) {
-		t.Errorf("descending window start = %v, want %v", from, wantFrom)
+		t.Errorf("descending window start = %v, want %v (seconds and sub-second dropped)", from, wantFrom)
 	}
 
 	if !to.Equal(wantTo) {

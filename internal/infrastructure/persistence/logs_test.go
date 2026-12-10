@@ -349,8 +349,8 @@ func TestSearchLogsKeepsOnlyTheRequestedLevel(t *testing.T) {
 	}
 }
 
-// The ascending date window: the submitted instant truncated to the minute, running
-// forward a full day.
+// The ascending date window: the shared window — the submitted instant truncated to the
+// minute, running forward a full day — whichever order the results come in.
 func TestSearchLogsAppliesTheAscendingDateWindow(t *testing.T) {
 	logs := NewLogs(openMigratedLegacyDatabase(t, "accesses", "apikeys", "logs", "options"), DialectSqlite)
 
@@ -390,19 +390,18 @@ func TestSearchLogsAppliesTheAscendingDateWindow(t *testing.T) {
 	}
 }
 
-// The descending date window: a day back, then back again by the submitted hour and
-// minute.
+// The descending date window: the shared window — the submitted instant truncated to the
+// minute, running forward a full day — with the page ordered newest first.
 func TestSearchLogsAppliesTheDescendingDateWindow(t *testing.T) {
 	logs := NewLogs(openMigratedLegacyDatabase(t, "accesses", "apikeys", "logs", "options"), DialectSqlite)
 
-	from := time.Date(2026, 3, 13, 0, 0, 0, 0, time.UTC)
-	to := from.Add(24*time.Hour - time.Millisecond - 9*time.Hour - 30*time.Minute)
+	day := time.Date(2026, 3, 14, 9, 30, 0, 0, time.UTC)
 
 	for _, at := range []time.Time{
-		from.Add(-time.Millisecond),
-		from,
-		to,
-		to.Add(time.Millisecond),
+		day.Add(-time.Millisecond),
+		day,
+		day.Add(24*time.Hour - time.Millisecond),
+		day.Add(24 * time.Hour),
 	} {
 		if err := logs.AppendLog(context.Background(), domain.LogEntry{
 			DateTime: at,
@@ -424,11 +423,11 @@ func TestSearchLogsAppliesTheDescendingDateWindow(t *testing.T) {
 	}
 
 	if page.Count != 2 || len(page.Results) != 2 {
-		t.Fatalf("the descending window matched %d of %d entries, want the two inside [%v, %v]", len(page.Results), page.Count, from, to)
+		t.Fatalf("the descending window matched %d of %d entries, want the two inside [%v, %v]", len(page.Results), page.Count, day, day.Add(24*time.Hour-time.Millisecond))
 	}
 
-	if !page.Results[0].DateTime.Equal(to) {
-		t.Errorf("the descending page starts at %v, want the newest entry in the window: %v", page.Results[0].DateTime, to)
+	if !page.Results[0].DateTime.Equal(day.Add(24*time.Hour - time.Millisecond)) {
+		t.Errorf("the descending page starts at %v, want the newest entry in the window: %v", page.Results[0].DateTime, day.Add(24*time.Hour-time.Millisecond))
 	}
 }
 

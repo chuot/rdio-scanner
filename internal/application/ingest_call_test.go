@@ -1531,27 +1531,59 @@ func TestIngestCallReportsFailureWhenARepositoryFails(t *testing.T) {
 // every one of them reaching the server's log view is what lets the upload endpoints answer
 // success whatever ingest says and lets a watcher delete the recording it handed over. A read
 // that failed is written like every other failure: what the server was trying to do, then the
-// failure's own text.
+// failure's own text. Each of the four reads the path depends on is a case: options, systems,
+// groups, and tags.
 func TestIngestCallReportsAConfigurationReadThatFailed(t *testing.T) {
-	fixture := newIngestFixture()
-
-	fixture.options.Err = errors.New("options.read: no such table: options")
-
-	call := validIngestCall()
-	call.Meta.SystemLabel = "Test System"
-	call.Meta.TalkgroupRef = 123
-
-	result, err := fixture.ingest(call)
-	if err == nil {
-		t.Fatalf("ingest returned %v, want the failure the repository reported", result)
+	cases := []struct {
+		name    string
+		fail    func(fixture *ingestFixture, err error)
+		failure string
+	}{
+		{
+			name:    "options",
+			fail:    func(fixture *ingestFixture, err error) { fixture.options.Err = err },
+			failure: "options.read: no such table: options",
+		},
+		{
+			name:    "systems",
+			fail:    func(fixture *ingestFixture, err error) { fixture.systems.Err = err },
+			failure: "systems.read: no such table: systems",
+		},
+		{
+			name:    "groups",
+			fail:    func(fixture *ingestFixture, err error) { fixture.groups.Err = err },
+			failure: "groups.read: no such table: groups",
+		},
+		{
+			name:    "tags",
+			fail:    func(fixture *ingestFixture, err error) { fixture.tags.Err = err },
+			failure: "tags.read: no such table: tags",
+		},
 	}
 
-	if result.Outcome != IngestCallFailed {
-		t.Errorf("outcome = %q, want %q", result.Outcome, IngestCallFailed)
-	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fixture := newIngestFixture()
 
-	if !fixture.loggedAs(domain.LogSourceIngest, `the call could not be ingested: options.read: no such table: options`) {
-		t.Errorf("logs = %v, want what the server tried to do and the failure's own text after it", fixture.logMessages())
+			c.fail(fixture, errors.New(c.failure))
+
+			call := validIngestCall()
+			call.Meta.SystemLabel = "Test System"
+			call.Meta.TalkgroupRef = 123
+
+			result, err := fixture.ingest(call)
+			if err == nil {
+				t.Fatalf("ingest returned %v, want the failure the repository reported", result)
+			}
+
+			if result.Outcome != IngestCallFailed {
+				t.Errorf("outcome = %q, want %q", result.Outcome, IngestCallFailed)
+			}
+
+			if !fixture.loggedAs(domain.LogSourceIngest, `the call could not be ingested: `+c.failure) {
+				t.Errorf("logs = %v, want what the server tried to do and the failure's own text after it", fixture.logMessages())
+			}
+		})
 	}
 }
 

@@ -253,9 +253,9 @@ func (search LogSearch) HasDate() bool {
 }
 
 // DateWindow returns the inclusive timestamp bounds the date criterion selects, or
-// false when there is no date criterion. The window depends on the sort direction:
-// ascending takes the submitted instant truncated to the minute and runs forward a
-// day; descending runs back a day and then back again by the submitted hour and minute.
+// false when there is no date criterion. The window is the same whichever order the
+// results come in: the submitted instant truncated to the minute, running forward a
+// full day.
 func (search LogSearch) DateWindow() (time.Time, time.Time, bool) {
 	if !search.HasDate() {
 		return time.Time{}, time.Time{}, false
@@ -268,14 +268,5 @@ func (search LogSearch) DateWindow() (time.Time, time.Time, bool) {
 		time.UTC,
 	)
 
-	if search.Ascending {
-		return truncated, truncated.Add(24*time.Hour - time.Millisecond), true
-	}
-
-	offset := time.Duration(search.Date.Hour())*time.Hour + time.Duration(search.Date.Minute())*time.Minute
-
-	from := truncated.Add(-24*time.Hour - offset)
-	to := from.Add(24*time.Hour - time.Millisecond - offset)
-
-	return from, to, true
+	return truncated, truncated.Add(24*time.Hour - time.Millisecond), true
 }

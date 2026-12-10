@@ -2834,7 +2834,7 @@ rm -f ${basename}.*</code></pre>
     <thead><tr><th scope="col">Control</th><th scope="col">What it does</th></tr></thead>
     <tbody>
       <tr><td>Sort order</td><td>Oldest first or newest first. Newest first is the default, and is what you want when something just broke.</td></tr>
-      <tr><td>Date</td><td>Narrows to one day, and the window depends on the sort order. <em>Oldest first</em> takes the minute you chose and runs forward a full day. <em>Newest first</em> runs back a day from the minute you chose and then back again by that same hour and minute, so the window is shorter than a day and usually lands on the day <em>before</em> the one you typed. An empty table after choosing today is normally this, not a log with nothing in it: try the other sort order, or the same date at <code>00:00</code>.</td></tr>
+      <tr><td>Date</td><td>Narrows to one day: the minute you chose, running forward a full day. <em>Oldest first</em> and <em>Newest first</em> select the same entries and differ only in the order they arrive in.</td></tr>
       <tr><td>Level</td><td><em>Informative</em>, <em>Warning</em>, or <em>Error</em>, or all of them.</td></tr>
       <tr><td>Subsystem</td><td>One of the names above, or all of them.</td></tr>
       <tr><td>Text</td><td>A substring of the message, matched without regard to case. A <code>%</code> or an <code>_</code> you type matches itself.</td></tr>
