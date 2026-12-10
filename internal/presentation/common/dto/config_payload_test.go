@@ -58,6 +58,31 @@ func TestConfigPayloadMatchesTheCapturedScopedConfig(t *testing.T) {
 	}
 }
 
+// TestConfigPayloadNamesAFrequencyOnlyForATalkgroupThatCarriesOne proves the listener
+// configuration names a talkgroup's frequency only when the configuration carries one:
+// a talkgroup the configuration leaves unset carries no frequency key at all, the shape
+// the released 6.6.3 server puts on the wire, so an application has no zero to format.
+func TestConfigPayloadNamesAFrequencyOnlyForATalkgroupThatCarriesOne(t *testing.T) {
+	config := decodeConfig(t, ConfigPayload{Snapshot: captureSnapshot()})
+
+	carrying := talkgroupEntryOf(t, config, 1514000)
+
+	number, ok := carrying["frequency"].(json.Number)
+	if !ok {
+		t.Fatalf("the talkgroup carrying frequency 151400000 names its frequency as %#v, want a number", carrying["frequency"])
+	}
+
+	if number.String() != "151400000" {
+		t.Errorf("the talkgroup carrying frequency 151400000 names %s", number)
+	}
+
+	for _, ref := range []uint{1514100, 1514200, 1515000} {
+		if value, present := talkgroupEntryOf(t, config, ref)["frequency"]; present {
+			t.Errorf("talkgroup %d, which the configuration leaves unset, carries frequency %#v, want no frequency key", ref, value)
+		}
+	}
+}
+
 // TestConfigPayloadOrdersTalkgroupsByTheOptionAndNotByTheServer proves the
 // talkgroups option decides talkgroup order and numbering.
 func TestConfigPayloadOrdersTalkgroupsByTheOptionAndNotByTheServer(t *testing.T) {
