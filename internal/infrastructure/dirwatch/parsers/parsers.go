@@ -522,6 +522,17 @@ func (parsers *Parsers) applyTrunkRecorder(call *domain.Call, sidecar []byte) er
 		}
 	}
 
+	// The scalar freq stands in for a freqList the sidecar does not name: the list is the
+	// richer statement of what was recorded, and a call that already carries a frequency
+	// keeps it. The scalar alone becomes the call's one carrier.
+	if len(call.Frequencies) == 0 {
+		if value, ok := m["freq"].(float64); ok && value > 0 {
+			call.Frequencies = append(call.Frequencies, domain.CallFrequency{
+				Frequency: uint(value),
+			})
+		}
+	}
+
 	if list, ok := m["patched_talkgroups"].([]any); ok {
 		for _, item := range list {
 			if ref, ok := item.(float64); ok && ref > 0 {
