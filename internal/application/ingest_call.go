@@ -154,24 +154,32 @@ func (handler *IngestCallHandler) Handle(ctx context.Context, cmd IngestCallComm
 		return IngestCallResult{Outcome: IngestCallIncomplete}, err
 	}
 
+	// The line for a call the server could not finish with: what it was trying to do,
+	// then the failure's own text, which names the statement that failed.
+	logError := func(err error) (IngestCallResult, error) {
+		handler.log(ctx, domain.LogLevelError, domain.LogSourceIngest, fmt.Sprintf("the call could not be ingested: %v", err.Error()))
+
+		return IngestCallResult{Outcome: IngestCallFailed}, err
+	}
+
 	options, err := handler.options.ReadOptions(ctx)
 	if err != nil {
-		return handler.failed(err)
+		return logError(err)
 	}
 
 	systems, err := handler.systems.AllSystems(ctx)
 	if err != nil {
-		return handler.failed(err)
+		return logError(err)
 	}
 
 	groups, err := handler.groups.AllGroups(ctx)
 	if err != nil {
-		return handler.failed(err)
+		return logError(err)
 	}
 
 	tags, err := handler.tags.AllTags(ctx)
 	if err != nil {
-		return handler.failed(err)
+		return logError(err)
 	}
 
 	// The line every ingest decision gets: the call it is about, the decision, and the
@@ -179,14 +187,6 @@ func (handler *IngestCallHandler) Handle(ctx context.Context, cmd IngestCallComm
 	logCall := func(level string, call domain.Call, decision string) {
 		handler.log(ctx, level, domain.LogSourceIngest, fmt.Sprintf("call from system %v talkgroup %v %s, %s",
 			call.System.SystemRef, call.Talkgroup.TalkgroupRef, decision, call.AudioFilename))
-	}
-
-	// The line for a call the server could not finish with: what it was trying to do,
-	// then the failure's own text, which names the statement that failed.
-	logError := func(err error) (IngestCallResult, error) {
-		handler.log(ctx, domain.LogLevelError, domain.LogSourceIngest, fmt.Sprintf("the call could not be ingested: %v", err.Error()))
-
-		return IngestCallResult{Outcome: IngestCallFailed}, err
 	}
 
 	// What this recording changed in the administrator's configuration, in the order
@@ -670,8 +670,4 @@ func (handler *IngestCallHandler) log(ctx context.Context, level string, source 
 		// ingest decision is already taken and delivered.
 		return
 	}
-}
-
-func (handler *IngestCallHandler) failed(err error) (IngestCallResult, error) {
-	return IngestCallResult{Outcome: IngestCallFailed}, err
 }
