@@ -78,10 +78,10 @@ func (dirwatch Dirwatch) ApplyMap(m map[string]any) Dirwatch {
 	if v, ok := m["delay"].(float64); ok {
 		dirwatch.Delay = uint(v)
 
-		// A hold over a day is clamped: the legacy minute counter wraps
-		// silently at its ceiling, and a watch naming a week is a watch nobody configured.
-		if dirwatch.Delay > maxDirwatchDelayMinutes {
-			dirwatch.Delay = maxDirwatchDelayMinutes
+		// A settle time over a day is clamped: a watch naming a week is a watch
+		// nobody configured.
+		if dirwatch.Delay > maxDirwatchDelayMs {
+			dirwatch.Delay = maxDirwatchDelayMs
 		}
 	}
 
@@ -141,11 +141,10 @@ func (dirwatch Dirwatch) Watches() bool {
 // Dirwatches is the server's set of watched directories.
 type Dirwatches []Dirwatch
 
-// maxDirwatchDelayMinutes is the longest hold a watch can name: one day. A delay over it is
-// clamped at apply: the legacy server's minute counter wraps silently at the
-// ceiling, and a watch that names a week is a watch whose files arrive on a schedule nobody
-// configured.
-const maxDirwatchDelayMinutes = 24 * 60
+// maxDirwatchDelayMs is the longest settle time a watch can name: one day. A delay over
+// it is clamped at apply: a watch that names a week is a watch whose files arrive on a
+// schedule nobody configured.
+const maxDirwatchDelayMs = 24 * 60 * 60 * 1000
 
 // extensionPattern is what a file extension may be: letters and digits, one to ten of them.
 // The extension composes filesystem paths, so a name carrying a slash, a

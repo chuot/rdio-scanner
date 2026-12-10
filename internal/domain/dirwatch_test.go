@@ -287,21 +287,21 @@ func TestDirwatchValidateRefusesAMaskWhoseTokensCaptureFewerPiecesThanItNamesWhe
 	}
 }
 
-// TestDirwatchDelayOverTheDayIsClamped: the legacy minute counter wraps
-// silently at its ceiling, and a watch naming a week's hold is a watch nobody configured.
-// A delay over one day is clamped to one day at apply.
+// TestDirwatchDelayOverTheDayIsClamped: the delay a watch names is milliseconds, and a
+// watch naming a week's settle is a watch nobody configured. A delay over one day in
+// milliseconds is clamped to one day at apply.
 func TestDirwatchDelayOverTheDayIsClamped(t *testing.T) {
-	dirwatch := NewDirwatch().ApplyMap(map[string]any{"delay": float64(24*60 + 60)})
+	dirwatch := NewDirwatch().ApplyMap(map[string]any{"delay": float64(24*60*60*1000 + 60*1000)})
 
-	if dirwatch.Delay != 24*60 {
-		t.Errorf("delay = %d minutes, want the clamp at 24 hours", dirwatch.Delay)
+	if dirwatch.Delay != 24*60*60*1000 {
+		t.Errorf("delay = %d milliseconds, want the clamp at one day in milliseconds", dirwatch.Delay)
 	}
 
 	// A delay under the ceiling is the administrator's own number, untouched.
-	kept := NewDirwatch().ApplyMap(map[string]any{"delay": float64(24 * 60)})
+	kept := NewDirwatch().ApplyMap(map[string]any{"delay": float64(15 * 1000)})
 
-	if kept.Delay != 24*60 {
-		t.Errorf("delay = %d minutes, want 1440 kept as named", kept.Delay)
+	if kept.Delay != 15*1000 {
+		t.Errorf("delay = %d milliseconds, want 15000 kept as named", kept.Delay)
 	}
 }
 
