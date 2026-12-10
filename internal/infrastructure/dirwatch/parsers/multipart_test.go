@@ -533,6 +533,97 @@ func TestApplyMultipartFrequenciesThatAreNotAListLeaveTheCallAlone(t *testing.T)
 	}
 }
 
+// TestApplyMultipartTheListKeepsEveryMeasurementWhenTheScalarArrivesAfterIt pins the
+// 6.6.3 forwarder's own arrival order — the frequencies list, then the frequency scalar —
+// and that the list's measurements survive it: the scalar stands only when no list names
+// a carrier. The entries carry the keys the forwarder writes, errorCount, freq, len, pos,
+// and spikeCount; len has no field in the stored measurement and reads as nothing.
+func TestApplyMultipartTheListKeepsEveryMeasurementWhenTheScalarArrivesAfterIt(t *testing.T) {
+	call := applyUploadFields(t, domain.NewCall(),
+		[2]string{"frequencies", `[
+			{"errorCount":2,"freq":770756250,"len":12,"pos":0.25,"spikeCount":1},
+			{"errorCount":0,"freq":770856250,"len":9,"pos":1.5,"spikeCount":0},
+			{"errorCount":5,"freq":770956250,"len":3,"pos":4.75,"spikeCount":2}
+		]`},
+		[2]string{"frequency", "770700000"},
+	)
+
+	if len(call.Frequencies) != 3 {
+		t.Fatalf("the call carries %d frequencies, want the three the list named and not the one the single field named", len(call.Frequencies))
+	}
+
+	first := call.Frequencies[0]
+
+	if first.Frequency != 770756250 || first.Errors != 2 || first.Spikes != 1 || first.Offset != 0.25 {
+		t.Errorf("the first frequency is %#v, want every measurement the list named", first)
+	}
+
+	if second := call.Frequencies[1]; second.Frequency != 770856250 || second.Errors != 0 || second.Spikes != 0 || second.Offset != 1.5 {
+		t.Errorf("the second frequency is %#v, want every measurement the list named", second)
+	}
+
+	if third := call.Frequencies[2]; third.Frequency != 770956250 || third.Errors != 5 || third.Spikes != 2 || third.Offset != 4.75 {
+		t.Errorf("the third frequency is %#v, want every measurement the list named", third)
+	}
+}
+
+// TestApplyMultipartAnEmptyListDoesNotEraseTheScalarThatPrecededIt pins the scalar-only
+// shape's neighbours: a frequency scalar read as the call's single carrier, then an empty
+// frequencies list that erases nothing.
+func TestApplyMultipartAnEmptyListDoesNotEraseTheScalarThatPrecededIt(t *testing.T) {
+	call := applyUploadFields(t, domain.NewCall(),
+		[2]string{"frequency", "1514000"},
+		[2]string{"frequencies", `[]`},
+	)
+
+	if len(call.Frequencies) != 1 || call.Frequencies[0].Frequency != 1514000 {
+		t.Fatalf("the call carries %#v, want the single entry the scalar named to survive the empty list", call.Frequencies)
+	}
+}
+
+// TestApplyMultipartAnEmptyListDoesNotEraseTheListThatPrecededIt pins the rule's other
+// half: an empty frequencies list replaces nothing, so the entries a prior list named
+// stand.
+func TestApplyMultipartAnEmptyListDoesNotEraseTheListThatPrecededIt(t *testing.T) {
+	call := applyUploadFields(t, domain.NewCall(),
+		[2]string{"frequencies", `[{"freq":1514000},{"freq":1514001}]`},
+		[2]string{"frequencies", `[]`},
+	)
+
+	if len(call.Frequencies) != 2 || call.Frequencies[0].Frequency != 1514000 || call.Frequencies[1].Frequency != 1514001 {
+		t.Fatalf("the call carries %#v, want the two entries the first list named to survive the empty second list", call.Frequencies)
+	}
+}
+
+// TestApplyMultipartTheScalarAfterTheEmptyListIsTheSingleCarrier pins the shape a 6.6.3
+// forwarder sends for a scalar-only call: an empty frequencies list, then the frequency
+// scalar. The empty list names no carrier, so the scalar's single entry stands — this is
+// the scalar-only reading the fix must not change.
+func TestApplyMultipartTheScalarAfterTheEmptyListIsTheSingleCarrier(t *testing.T) {
+	call := applyUploadFields(t, domain.NewCall(),
+		[2]string{"frequencies", `[]`},
+		[2]string{"frequency", "1514000"},
+	)
+
+	if len(call.Frequencies) != 1 || call.Frequencies[0].Frequency != 1514000 {
+		t.Fatalf("the call carries %#v, want the single entry the scalar named", call.Frequencies)
+	}
+}
+
+// TestApplyMultipartTwoFrequencyScalarsTheFirstWins pins the consequence the coexistence
+// rule records: the scalar case assigns only while the call carries no frequencies, so
+// the first scalar stands and a second one replaces nothing.
+func TestApplyMultipartTwoFrequencyScalarsTheFirstWins(t *testing.T) {
+	call := applyUploadFields(t, domain.NewCall(),
+		[2]string{"frequency", "1514000"},
+		[2]string{"frequency", "1515000"},
+	)
+
+	if len(call.Frequencies) != 1 || call.Frequencies[0].Frequency != 1514000 {
+		t.Fatalf("the call carries %#v, want the first scalar's entry to stand", call.Frequencies)
+	}
+}
+
 // TestApplyMultipartTalkgroupFieldsIgnoreTheDashRecordingToolsWrite pins the value every
 // recording tool writes when it has nothing to say, and that it is not a name.
 func TestApplyMultipartTalkgroupFieldsIgnoreTheDashRecordingToolsWrite(t *testing.T) {
