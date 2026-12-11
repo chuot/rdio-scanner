@@ -39,6 +39,7 @@ const (
 	subClean     = "clean"
 	subContainer = "container"
 	subTest      = "test"
+	subLicences  = "licences"
 )
 
 // the container image is built for three architectures: the word after
@@ -326,19 +327,20 @@ func parseArgs(args []string) (options, error) {
 
 			return options{}, fmt.Errorf("--allow-dirty is a release run saying it releases a tree that is not committed, and a run that names no command builds this machine's whole tree: go run ./cmd/build dist --allow-dirty releases the tree as it stands")
 
-		case subClient, subScanner, subAdmin, subFFmpeg, subServer, subVersion, subDist, subClean, subContainer, subTest:
+		case subClient, subScanner, subAdmin, subFFmpeg, subServer, subVersion, subDist, subClean, subContainer, subTest, subLicences:
 			if o.sub != "" {
 				return options{}, fmt.Errorf("%s and %s are not one command: name one thing to build", o.sub, arg)
 			}
 
 			o.sub = arg
 
-			// a clean run builds nothing, and a test run builds nothing and runs
-			// the whole tree's suites, so a target after either is a stray word;
-			// a container run builds one of three architectures, the word after it
-			// names which one, and a run naming no target builds the machine it
-			// stands on.
-			if arg == subClean || arg == subContainer || arg == subTest {
+			// a clean run builds nothing, a test run builds nothing and runs
+			// the whole tree's suites, and a licences run writes the file the
+			// whole dependency graph decides, so a target after any of the
+			// three is a stray word; a container run builds one of three
+			// architectures, the word after it names which one, and a run
+			// naming no target builds the machine it stands on.
+			if arg == subClean || arg == subContainer || arg == subTest || arg == subLicences {
 				if i+1 < len(args) && isTarget(args[i+1]) {
 					if arg == subClean {
 						return options{}, fmt.Errorf("a clean run builds nothing, so %s is not a target it is asked for", args[i+1])
@@ -346,6 +348,10 @@ func parseArgs(args []string) (options, error) {
 
 					if arg == subTest {
 						return options{}, fmt.Errorf("a test run builds nothing, so %s is not a target it is asked for: go run ./cmd/build test runs this project's suites on this machine", args[i+1])
+					}
+
+					if arg == subLicences {
+						return options{}, fmt.Errorf("a licences run writes the file the whole dependency graph decides, so %s is not a target it is asked for", args[i+1])
 					}
 
 					word := theReleaseWordTheRunBuildsFor(args[i+1])
@@ -424,6 +430,7 @@ var knownCommands = []string{
 	subContainer,
 	subClean,
 	subTest,
+	subLicences,
 	subVersion,
 }
 

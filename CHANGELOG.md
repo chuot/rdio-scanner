@@ -72,6 +72,7 @@
 
 - The server no longer holds its real-time interface apart from the rest of itself. The whole server — the REST API and the live listener connection alike — is GNU GPL version 3, and a deployment you host yourself answers both for its own clients without an agreement with anyone. The separate policy document earlier versions pointed at is gone; chapter 27 of the [administrator guide](docs/admin-guide.html) states the licence.
 - Every release archive carries the licence text of the ffmpeg it bundles: `FFMPEG.txt` now begins with the full text of the GNU Lesser General Public License version 2.1, exactly as the pinned source release carries it, and the notice of how the pair was built follows it unchanged.
+- Every release archive now carries the licences of the packages the server is built with: `THIRD-PARTY-LICENSES.txt` holds the full licence text of every Go module linked into the server — the union across the eight release targets — and of the npm packages that build the two web applications, one entry per package with the version the build resolves and the copyright its licence names. The file is generated from the dependency graph by the build tool, checked into the repository, and a release run refuses a checked-in copy that has drifted from the graph. Chapter 4 of the [administrator guide](docs/admin-guide.html) names it among the files an archive unpacks beside the program.
 
 ### The published container image
 
