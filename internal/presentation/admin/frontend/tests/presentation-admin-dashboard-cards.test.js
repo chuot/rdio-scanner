@@ -440,6 +440,33 @@ test('the 24 hours are a list whose items say the hour and the count, with the b
   el.disconnectedCallback();
 });
 
+// the operator reads the window from the top down: the hour the read falls in is the row they
+// meet first, and the list descends through the past from there
+test('the 24 hours read newest-first, the hour the read falls in the first row', () => {
+  const el = openDashboard();
+
+  const items = findAll(findAll(card(el, 'activity'), (node) => node.tag === 'ul')[0], (node) => node.tag === 'li');
+
+  assert.equal(items.length, 24, `the chart carries ${items.length} hours, wanting the whole window`);
+
+  // The order is read from the counts, not the labels: which hour a label names is the machine's
+  // timezone's business, the fixture's counts are not. The fixture holds 37 calls in the window's
+  // last bucket — the hour the read falls in — 9 two buckets before it, and none anywhere else.
+  // Newest-first the list opens 37, 0, 9 and then twenty-one empty hours; oldest-first it opens
+  // twenty-one empty hours and parks the current hour at the bottom.
+  const counts = items.map((item) => {
+    const match = text(item).match(/\b(\d+) calls?\b/);
+
+    assert.ok(match, `an hour item does not say how many calls it holds: "${text(item).trim()}"`);
+
+    return Number(match[1]);
+  });
+
+  assert.deepEqual(counts, [37, 0, 9, ...Array(21).fill(0)], `the list reads ${counts.join(', ')}, and the hour the read falls in is not the first row`);
+
+  el.disconnectedCallback();
+});
+
 // an empty window still draws all 24 hours, not a chart that shrank to nothing
 test('an empty window still draws the whole 24-hour list', () => {
   const status = structuredClone(STATUS);
