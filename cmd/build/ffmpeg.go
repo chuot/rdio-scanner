@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -53,8 +54,10 @@ type ffmpegState struct {
 	// that pair the licence text the run that compiled them wrote. The text is what says how those
 	// binaries were proved, so an entry holding the pair without it is not reusable. An entry whose
 	// notice sits at the name an older build wrote counts, because it names its proof; it is settled
-	// to this build's name as it is read. pairIsCached says separately that such a pair is there: the
-	// run that leaves it alone names what it found.
+	// to this build's name as it is read. A notice written without the licence text this build embeds
+	// today is a stale record, so an entry holding one is not reusable either: the run composes a
+	// notice of its own over it. pairIsCached says separately that such a pair is there: the run that
+	// leaves it alone names what it found.
 	bundleIsCached bool
 	pairIsCached   bool
 
@@ -340,6 +343,14 @@ const ffmpegLicenceName = "FFMPEG.txt"
 // by an older build still holds the notice there, and the run that reuses
 // that entry settles it to ffmpegLicenceName.
 const theNoticeNameAnEarlierBuildWrote = "LICENCE.md"
+
+// The licence text every notice opens with is the pinned release's own
+// COPYING.LGPLv2.1, checked in verbatim under licences/ and embedded here,
+// because the paths that compose a notice — a cache hit, a supplied pair —
+// fetch no tarball and so have to carry the text inside the build tool.
+//
+//go:embed licences/COPYING.LGPLv2.1
+var theLicenceTextTheArchiveCarries []byte
 
 // sourceName is the tarball the release is published as, and sourceDir is the directory it extracts
 // to. They are the same name with the suffix taken off, which is what ffmpeg's own releases are.
@@ -721,6 +732,13 @@ func planFFmpeg(o options, repo string, manifest bundle.Manifest, state ffmpegSt
 		),
 	})
 
+	// The tarball arrives in the release's own modes: its top directory is
+	// closed to everyone but its owner, and the container's tar preserves both
+	// the modes and an owner this build cannot name on the host. The licence
+	// guard reads the unpacked release from the host the moment this step
+	// finishes, so the unpack opens the tree itself, the same remedy the chmod
+	// step carries after make, because a step of its own would run only after
+	// the guard has read.
 	plan.Steps = append(plan.Steps, step{
 		label:  "unpack",
 		result: "/work/" + sourceDir(manifest),
@@ -730,7 +748,7 @@ func planFFmpeg(o options, repo string, manifest bundle.Manifest, state ffmpegSt
 			"-v", paths.sources+":/src:ro",
 			"-v", paths.scratch+":/work",
 			image,
-			"tar", "-xJf", "/src/"+sourceName(manifest), "-C", "/work",
+			"sh", "-c", "tar -xJf /src/"+sourceName(manifest)+" -C /work && chmod -R a+rwX /work",
 		),
 	})
 
@@ -1013,6 +1031,20 @@ func adoptSuppliedFFmpeg(paths ffmpegPaths, target string, licence string) error
 	}
 
 	return nil
+}
+
+// aNoticeCarriesTheLicenceText says whether the notice at one path opens with the licence text this
+// build embeds today. The notice is the record of how its entry's pair was proved, and a record
+// written before the licence text joined it is a stale record: the entry that holds it is not
+// reusable, and the run composes a notice of its own over it. A notice that cannot be read carries
+// nothing this build can admit.
+func aNoticeCarriesTheLicenceText(path string) bool {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+
+	return bytes.HasPrefix(body, theLicenceTextTheArchiveCarries)
 }
 
 // theLicenceInTheCache is the licence text the run that compiled one cache entry's pair wrote beside
@@ -1330,6 +1362,35 @@ func checkSource(path string, manifest bundle.Manifest) error {
 	return nil
 }
 
+// checkTheLicenceTheUnpackedReleaseCarries is the cross-check the compile
+// rides: every notice the archive carries opens with the checked-in text as
+// the pinned release's own licence, so the compile that unpacks the release
+// reads the release's COPYING.LGPLv2.1 and refuses when it is not that text.
+// A read that meets trouble of its own is refused as that trouble: a file
+// the release carries no answer to and a file the host cannot read are two
+// different words. The release's own file is in hand only at the unpack, a
+// cache hit and a supplied pair fetch no tarball, so a run that unpacks
+// nothing checks nothing and composes from the checked-in text.
+func checkTheLicenceTheUnpackedReleaseCarries(paths ffmpegPaths, manifest bundle.Manifest, target string) error {
+	unpacked := filepath.Join(paths.scratch, sourceDir(manifest), "COPYING.LGPLv2.1")
+
+	body, err := os.ReadFile(unpacked)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("the ffmpeg source unpacked for %s carries no COPYING.LGPLv2.1 to check against the text the archive ships from cmd/build/licences/COPYING.LGPLv2.1: %w", target, err)
+		}
+
+		return fmt.Errorf("the ffmpeg source unpacked for %s carries a COPYING.LGPLv2.1 this build cannot read to check against the text the archive ships from cmd/build/licences/COPYING.LGPLv2.1: %w", target, err)
+	}
+
+	if !bytes.Equal(body, theLicenceTextTheArchiveCarries) {
+		return fmt.Errorf("the ffmpeg for %s is refused: the source unpacked for it carries a COPYING.LGPLv2.1 at %s, and that text is not the one the archive ships from cmd/build/licences/COPYING.LGPLv2.1, so move the checked-in file to the release's text in the change that moves the pin",
+			target, unpacked)
+	}
+
+	return nil
+}
+
 // fetchSource puts the release tarball in the build cache, fetched by
 // the tool itself, so a container program stays the only prerequisite.
 func fetchSource(src ffmpegSource) error {
@@ -1393,14 +1454,17 @@ func (t tool) runFFmpeg(o options, stdout io.Writer) (bool, error) {
 	record, covered := manifest.Targets[target]
 
 	// The pair and the proof of the pair are looked for together, and the entry is reusable only when
-	// the run that compiled them left its own licence text beside them. An entry warmed by a build that
-	// kept that text under the older name is such an entry: it names its proof, only at a name this
-	// build no longer writes, and the run that reuses it settles the notice as it reads it.
+	// the run that compiled them left its own licence text beside them, opening with the licence text
+	// this build embeds today. An entry warmed by a build that kept that text under the older name is
+	// such an entry: it names its proof, only at a name this build no longer writes, and the run that
+	// reuses it settles the notice as it reads it. A notice written without the licence text at its
+	// head is a stale record: the entry that holds one is not reusable, and the pair is compiled again.
 	pairIsCached := covered &&
 		aFileIsThere(paths.cachedProgram(bundle.FFmpegArchive)) &&
 		aFileIsThere(paths.cachedProgram(bundle.FFprobeArchive))
 
-	noticeIsCached := aFileIsThere(filepath.Join(paths.cached, ffmpegLicenceName)) || aFileIsThere(filepath.Join(paths.cached, theNoticeNameAnEarlierBuildWrote))
+	noticeIsCached := aNoticeCarriesTheLicenceText(filepath.Join(paths.cached, ffmpegLicenceName)) ||
+		aNoticeCarriesTheLicenceText(filepath.Join(paths.cached, theNoticeNameAnEarlierBuildWrote))
 
 	licenceIsCached := pairIsCached && noticeIsCached
 
@@ -1512,6 +1576,12 @@ func (t tool) runFFmpeg(o options, stdout io.Writer) (bool, error) {
 		for _, s := range plan.Steps {
 			if err := t.execute(s); err != nil {
 				return false, fmt.Errorf("%s: %w", s.label, err)
+			}
+
+			if s.label == "unpack" {
+				if err := checkTheLicenceTheUnpackedReleaseCarries(plan.Paths, manifest, target); err != nil {
+					return false, err
+				}
 			}
 
 			fmt.Fprintf(stdout, "%-7s %s\n", s.label, s.result)
@@ -1673,6 +1743,12 @@ func (t tool) runNativeFFmpeg(plan ffmpegPlan, manifest bundle.Manifest, target 
 	for _, s := range plan.Steps {
 		if err := t.execute(s); err != nil {
 			return false, fmt.Errorf("%s: %w", s.label, err)
+		}
+
+		if s.label == "unpack" {
+			if err := checkTheLicenceTheUnpackedReleaseCarries(plan.Paths, manifest, target); err != nil {
+				return false, err
+			}
 		}
 
 		fmt.Fprintf(stdout, "%-7s %s\n", s.label, s.result)
@@ -1922,6 +1998,10 @@ func writeBundleEntry(path string, body []byte) error {
 func ffmpegLicence(manifest bundle.Manifest, target string) string {
 	var text strings.Builder
 
+	// The notice opens with the licence text itself, byte for byte as the
+	// pinned release carries it, and the provenance notice follows below it.
+	text.Write(theLicenceTextTheArchiveCarries)
+
 	record, pinned := manifest.Targets[target]
 
 	text.WriteString("# The ffmpeg this server carries\n\n")
@@ -2128,6 +2208,10 @@ func theRecipeCarries(recipe []string, flag string) bool {
 // with its own toolchain, or a maintainer's hand-built drop.
 func suppliedFFMpegLicence(manifest bundle.Manifest, target string, run theRunOfTheBinaries) string {
 	var text strings.Builder
+
+	// The notice opens with the licence text itself, byte for byte as the
+	// pinned release carries it, and the provenance notice follows below it.
+	text.Write(theLicenceTextTheArchiveCarries)
 
 	host := run.Host
 	if host == "" {

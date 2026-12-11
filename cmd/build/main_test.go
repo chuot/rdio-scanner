@@ -3084,6 +3084,23 @@ func aNativeRunOn(t *testing.T, target string, failAt string, theHost host) (*to
 				return err
 			}
 
+			// The unpack leaves the release's own tree behind, and the release carries the
+			// licence text the archive ships: the cross-check at the unpack reads it from
+			// the tree the unpack left in the build's scratch directory.
+			if s.label == "unpack" {
+				manifest := bundle.ReadManifest()
+
+				dir := filepath.Join(ffmpegPathsFor(repo, manifest, target).scratch, sourceDir(manifest))
+
+				if err := os.MkdirAll(dir, 0755); err != nil {
+					return err
+				}
+
+				if err := os.WriteFile(filepath.Join(dir, "COPYING.LGPLv2.1"), theLicenceTextTheArchiveCarries, 0644); err != nil {
+					return err
+				}
+			}
+
 			// The compile's own output: the programs the source tree ends with.
 			if s.label == "make" {
 				for _, name := range []string{"ffmpeg", "ffprobe"} {

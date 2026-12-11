@@ -70,6 +70,7 @@
 ### One licence for the whole server
 
 - The server no longer holds its real-time interface apart from the rest of itself. The whole server — the REST API and the live listener connection alike — is GNU GPL version 3, and a deployment you host yourself answers both for its own clients without an agreement with anyone. The separate policy document earlier versions pointed at is gone; chapter 27 of the [administrator guide](docs/admin-guide.html) states the licence.
+- Every release archive carries the licence text of the ffmpeg it bundles: `FFMPEG.txt` now begins with the full text of the GNU Lesser General Public License version 2.1, exactly as the pinned source release carries it, and the notice of how the pair was built follows it unchanged.
 
 ### The published container image
 
