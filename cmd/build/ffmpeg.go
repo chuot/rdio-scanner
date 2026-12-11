@@ -732,6 +732,13 @@ func planFFmpeg(o options, repo string, manifest bundle.Manifest, state ffmpegSt
 		),
 	})
 
+	// The tarball arrives in the release's own modes: its top directory is
+	// closed to everyone but its owner, and the container's tar preserves both
+	// the modes and an owner this build cannot name on the host. The licence
+	// guard reads the unpacked release from the host the moment this step
+	// finishes, so the unpack opens the tree itself, the same remedy the chmod
+	// step carries after make, because a step of its own would run only after
+	// the guard has read.
 	plan.Steps = append(plan.Steps, step{
 		label:  "unpack",
 		result: "/work/" + sourceDir(manifest),
@@ -741,7 +748,7 @@ func planFFmpeg(o options, repo string, manifest bundle.Manifest, state ffmpegSt
 			"-v", paths.sources+":/src:ro",
 			"-v", paths.scratch+":/work",
 			image,
-			"tar", "-xJf", "/src/"+sourceName(manifest), "-C", "/work",
+			"sh", "-c", "tar -xJf /src/"+sourceName(manifest)+" -C /work && chmod -R a+rwX /work",
 		),
 	})
 
@@ -1359,15 +1366,21 @@ func checkSource(path string, manifest bundle.Manifest) error {
 // rides: every notice the archive carries opens with the checked-in text as
 // the pinned release's own licence, so the compile that unpacks the release
 // reads the release's COPYING.LGPLv2.1 and refuses when it is not that text.
-// The release's own file is in hand only at the unpack, a cache hit and a
-// supplied pair fetch no tarball, so a run that unpacks nothing checks
-// nothing and composes from the checked-in text.
+// A read that meets trouble of its own is refused as that trouble: a file
+// the release carries no answer to and a file the host cannot read are two
+// different words. The release's own file is in hand only at the unpack, a
+// cache hit and a supplied pair fetch no tarball, so a run that unpacks
+// nothing checks nothing and composes from the checked-in text.
 func checkTheLicenceTheUnpackedReleaseCarries(paths ffmpegPaths, manifest bundle.Manifest, target string) error {
 	unpacked := filepath.Join(paths.scratch, sourceDir(manifest), "COPYING.LGPLv2.1")
 
 	body, err := os.ReadFile(unpacked)
 	if err != nil {
-		return fmt.Errorf("the ffmpeg source unpacked for %s carries no COPYING.LGPLv2.1 to check against the text the archive ships from cmd/build/licences/COPYING.LGPLv2.1: %w", target, err)
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("the ffmpeg source unpacked for %s carries no COPYING.LGPLv2.1 to check against the text the archive ships from cmd/build/licences/COPYING.LGPLv2.1: %w", target, err)
+		}
+
+		return fmt.Errorf("the ffmpeg source unpacked for %s carries a COPYING.LGPLv2.1 this build cannot read to check against the text the archive ships from cmd/build/licences/COPYING.LGPLv2.1: %w", target, err)
 	}
 
 	if !bytes.Equal(body, theLicenceTextTheArchiveCarries) {

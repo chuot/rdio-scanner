@@ -1148,6 +1148,142 @@ func TestTheCompileIsRefusedWhenTheUnpackedSourceCarriesNoLicenceFileAtAll(t *te
 	}
 }
 
+// A container unpacks the source as a uid the host may not be able to
+// name, and the tarball's own tree arrives carrying the release's own
+// modes: its top directory is packed unreadable to anyone but its owner,
+// so the unpacked tree is unreadable by the host user until the unpack
+// step itself opens it, the same remedy the plan's chmod step carries
+// after make. The licence guard reads the unpacked release from the host
+// the moment the unpack finishes, so the remedy rides the unpack step's
+// own command and not a step of its own after it.
+func TestTheUnpackTheContainerRunsLeavesTheTreeForTheHostToRead(t *testing.T) {
+	for _, target := range []string{"windows-amd64", "linux-arm64"} {
+		plan, err := planFFmpeg(options{target: target}, "/repo", bundle.ReadManifest(), anUncompiledTree(), theReleaseHost)
+		if err != nil {
+			t.Fatalf("the build refused %s: %v", target, err)
+		}
+
+		unpack, ok := stepNamed(plan, "unpack")
+		if !ok {
+			t.Errorf("%s: the build has no unpack step", target)
+			continue
+		}
+
+		// The command the container runs rides the engine's own arguments
+		// as a shell command: the tree must be unpacked and opened in the
+		// one command the step runs, because the guard reads the tree
+		// before the plan's next step starts.
+		var command string
+
+		found := false
+
+		for i, a := range unpack.args {
+			if a == "-c" && i+1 < len(unpack.args) {
+				command = unpack.args[i+1]
+				found = true
+				break
+			}
+		}
+
+		if !found {
+			t.Errorf("%s: the container unpack carries no shell command, and a tree left in the tarball's own modes stays unreadable by the host user: %v", target, unpack.args)
+			continue
+		}
+
+		for _, want := range []string{"tar", "-xJf", "chmod", "a+rwX", "/work"} {
+			if !strings.Contains(command, want) {
+				t.Errorf("%s: the container unpack's command %q carries no %q, and a tree left in the release's own modes stays unreadable by the host user", target, command, want)
+			}
+		}
+
+		if opening := strings.Index(command, "chmod"); opening < strings.Index(command, "-xJf") {
+			t.Errorf("%s: the container unpack opens the tree before it unpacks it: %q", target, command)
+		}
+	}
+}
+
+// The container's tar preserves the tarball's own modes and runs as a uid
+// the host cannot name, so the unpacked tree can be unreadable by the host
+// user the moment the unpack finishes. The licence guard is the first
+// reader on that tree, and its refusal names the trouble the read met:
+// a file the release carries no answer to, and a file the host cannot
+// read, are two different troubles and two different words.
+func TestTheLicenceTheUnpackedReleaseCarriesNamesItsOwnTrouble(t *testing.T) {
+	manifest := bundle.ReadManifest()
+
+	// A tree the host cannot enter: closed to every user but root, holding
+	// the licence the guard came to read. The scene this stands in for is
+	// the container's unpack leaving the tree owned by a uid the host
+	// cannot name, in the release's own unreadable modes.
+	locked := t.TempDir()
+
+	release := filepath.Join(locked, sourceDir(manifest))
+
+	if err := os.MkdirAll(release, 0755); err != nil {
+		t.Fatalf("the test cannot lay the tree it needs: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(release, "COPYING.LGPLv2.1"), theLicenceTextTheArchiveCarries, 0644); err != nil {
+		t.Fatalf("the test cannot write the licence the tree carries: %v", err)
+	}
+
+	if err := os.Chmod(release, 0000); err != nil {
+		t.Fatalf("the test cannot close the tree to the host: %v", err)
+	}
+
+	if os.Getuid() == 0 {
+		t.Skip("the test's tree stands open to root, and root reads every tree")
+	}
+
+	t.Cleanup(func() {
+		_ = os.Chmod(release, 0755)
+	})
+
+	err := checkTheLicenceTheUnpackedReleaseCarries(ffmpegPaths{scratch: locked}, manifest, "windows-amd64")
+	if err == nil {
+		t.Fatal("the build read a licence out of a tree the host cannot enter")
+	}
+
+	if strings.Contains(err.Error(), "carries no COPYING.LGPLv2.1") {
+		t.Errorf("the build blamed a missing file for a tree it cannot enter: %v", err)
+	}
+
+	if errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the build reports the tree's own trouble as a missing file: %v", err)
+	}
+
+	if !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("the refusal does not carry the tree's own trouble: %v", err)
+	}
+
+	for _, want := range []string{"windows-amd64", "COPYING.LGPLv2.1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+
+	// The file genuinely absent is the other trouble, and the refusal names
+	// it as such: the release carries no licence to check.
+	empty := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(empty, sourceDir(manifest)), 0755); err != nil {
+		t.Fatalf("the test cannot lay the tree it needs: %v", err)
+	}
+
+	err = checkTheLicenceTheUnpackedReleaseCarries(ffmpegPaths{scratch: empty}, manifest, "linux-arm64")
+	if err == nil {
+		t.Fatal("the build checked a release that carries no licence file at all")
+	}
+
+	if !strings.Contains(err.Error(), "carries no COPYING.LGPLv2.1") {
+		t.Errorf("the refusal of a release with no licence file does not say the file is absent: %v", err)
+	}
+
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refusal of an absent file does not carry the file's own trouble: %v", err)
+	}
+}
+
 // Everything the ffmpeg compile reads is part of the name of the cache
 // entry its binaries land in: the release, source, recipe, target, and
 // what its record names. What proves a pair is not among them: a cache
