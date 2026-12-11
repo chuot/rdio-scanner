@@ -5085,16 +5085,16 @@ error: the database file /app/data/rdio-scanner.db is a folder
 
   <p>
     Every release archive carries the <code>ffmpeg</code> and <code>ffprobe</code> this project's build
-    produced, and it carries <code>FFMPEG.txt</code> beside them. That file gives the licence terms of the
-    components the binaries embed, states that the pair is compiled for audio only — no video codec,
-    decoder, or encoder, and no network protocol inside it — and lists the codecs the run recorded. For the
-    binaries the release build compiled, the archive also names the container image and digest that
-    compiled them, the source release it compiled, and the configure recipe it used, so the pair can be
-    reproduced from this project's own repository. For binaries the build adopted rather than compiled, it
-    names the host that ran them and the conversions that host performed, because an adopted pair was
-    proved by a run somewhere else. A program you built yourself with plain <code>go build</code> carries
-    no embedded pair at all: it uses the ffmpeg your host's package manager installed, and that package
-    carries its own licence terms.
+    produced, and it carries <code>FFMPEG.txt</code> beside them. That file begins with the full text of
+    the licence the components the binaries embed are under, and the notice beneath it states that the
+    pair is compiled for audio only — no video codec, decoder, or encoder, and no network protocol inside
+    it — and lists the codecs the run recorded. For the binaries the release build compiled, the archive also
+    names the container image and digest that compiled them, the source release it compiled, and the configure
+    recipe it used, so the pair can be reproduced from this project's own repository. For binaries the build
+    adopted rather than compiled, it names the host that ran them and the conversions that host performed,
+    because an adopted pair was proved by a run somewhere else. A program you built yourself with plain
+    <code>go build</code> carries no embedded pair at all: it uses the ffmpeg your host's package manager
+    installed, and that package carries its own licence terms.
   </p>
 
   <h3>Getting support</h3>

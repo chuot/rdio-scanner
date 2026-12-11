@@ -499,6 +499,19 @@ func aBuildCompilingInAContainer(t *testing.T, repo string, target string, produ
 			return nil
 		},
 		execute: func(s step) error {
+			if s.label == "unpack" {
+				// The container unpacks the release into the mounted directory, and the release
+				// carries the licence text the archive ships: the cross-check at the unpack reads
+				// it from the tree the container left on the host.
+				dir := filepath.Join(ffmpegPathsFor(repo, manifest, target).scratch, sourceDir(manifest))
+
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatalf("making the tree the container unpacked into: %v", err)
+				}
+
+				return os.WriteFile(filepath.Join(dir, "COPYING.LGPLv2.1"), theLicenceTextTheArchiveCarries, 0644)
+			}
+
 			if s.label != "make" {
 				return nil
 			}

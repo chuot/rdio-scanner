@@ -1058,6 +1058,96 @@ func TestTheBuildAcceptsTheSourceTarballItPinned(t *testing.T) {
 	}
 }
 
+// Every notice the archive carries opens with the checked-in text as the pinned release's own
+// licence, so the compile that unpacks the source checks the release's COPYING.LGPLv2.1 against
+// it: a release whose text is not the one the archive ships is refused before the compile spends
+// a minute on it, and the refusal names both texts, so the fix — moving the checked-in file to
+// the release's text in the change that moves the pin — is the obvious one.
+func TestTheCompileIsRefusedWhenTheUnpackedSourceCarriesAnotherLicenceText(t *testing.T) {
+	tl, out, _, repo := aNativeRun(t, "macos-arm64", "")
+
+	manifest := bundle.ReadManifest()
+
+	unpacked := filepath.Join(ffmpegPathsFor(repo, manifest, "macos-arm64").scratch, sourceDir(manifest), "COPYING.LGPLv2.1")
+
+	under := tl.execute
+
+	tl.execute = func(s step) error {
+		if err := under(s); err != nil {
+			return err
+		}
+
+		if s.label != "unpack" {
+			return nil
+		}
+
+		// The tree the stand-in unpacked carries a licence the pinned release does not carry.
+		if err := os.MkdirAll(filepath.Dir(unpacked), 0755); err != nil {
+			return err
+		}
+
+		return os.WriteFile(unpacked, []byte("the licence text of a release this build does not pin"), 0644)
+	}
+
+	_, err := tl.runFFmpeg(options{target: "macos-arm64"}, out)
+	if err == nil {
+		t.Fatalf("the build compiled a release whose licence text is not the one the archive ships: %s", out.String())
+	}
+
+	for _, want := range []string{"macos-arm64", unpacked, "cmd/build/licences/COPYING.LGPLv2.1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not name %q", err, want)
+		}
+	}
+}
+
+// The same check lets the release through when the tree carries the text the archive ships: the
+// compile runs to its end, and the run publishes as it always has.
+func TestTheCompileProceedsWhenTheUnpackedSourceCarriesTheLicenceTextTheArchiveShips(t *testing.T) {
+	tl, out, _, _ := aNativeRun(t, "macos-arm64", "")
+
+	if _, err := tl.runFFmpeg(options{target: "macos-arm64"}, out); err != nil {
+		t.Fatalf("the build refused the compile whose unpacked source carries the licence text the archive ships: %v\n%s", err, out.String())
+	}
+}
+
+// A tree that carries no COPYING.LGPLv2.1 at all is refused the same way: a release the archive
+// cannot verify against is not a release the archive may compile, so the run stops at the unpack
+// and names both texts.
+func TestTheCompileIsRefusedWhenTheUnpackedSourceCarriesNoLicenceFileAtAll(t *testing.T) {
+	tl, out, _, repo := aNativeRun(t, "macos-arm64", "")
+
+	manifest := bundle.ReadManifest()
+
+	unpacked := filepath.Join(ffmpegPathsFor(repo, manifest, "macos-arm64").scratch, sourceDir(manifest), "COPYING.LGPLv2.1")
+
+	under := tl.execute
+
+	tl.execute = func(s step) error {
+		if err := under(s); err != nil {
+			return err
+		}
+
+		if s.label != "unpack" {
+			return nil
+		}
+
+		// The tree the stand-in unpacked carries no licence file to check.
+		return os.Remove(unpacked)
+	}
+
+	_, err := tl.runFFmpeg(options{target: "macos-arm64"}, out)
+	if err == nil {
+		t.Fatalf("the build compiled a release whose tree carries no licence file to check: %s", out.String())
+	}
+
+	for _, want := range []string{"macos-arm64", "cmd/build/licences/COPYING.LGPLv2.1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not name %q", err, want)
+		}
+	}
+}
+
 // Everything the ffmpeg compile reads is part of the name of the cache
 // entry its binaries land in: the release, source, recipe, target, and
 // what its record names. What proves a pair is not among them: a cache
@@ -1346,6 +1436,166 @@ func TestACachedPairWithNoLicenceWrittenByItsOwnRunIsNotReused(t *testing.T) {
 	}
 }
 
+// An entry whose notice was written without the licence text at its head is a stale record: the
+// run does not reuse it, publishes nothing from it into the bundle directory, and composes a
+// notice of its own over it — the entry is rewritten with the notice this build carries, and the
+// pair is compiled again. The run names the stale entry the way it names an entry with no notice
+// at all: a record that is stale is no record.
+func TestACacheEntryWhoseNoticeCarriesNoLicenceTextIsNotReused(t *testing.T) {
+	repo := t.TempDir()
+
+	const stale = "proved by a run of the build before the licence text joined the notice"
+
+	aCacheEntryFor(t, repo, "freebsd-amd64", stale)
+
+	paths := ffmpegPathsFor(repo, bundle.ReadManifest(), "freebsd-amd64")
+
+	// The pair as the entry holds it, read before the run, so the test can say whether anything
+	// from the entry reached the bundle directory.
+	cached := map[string][]byte{}
+
+	for _, name := range []string{"ffmpeg.gz", "ffprobe.gz"} {
+		body, err := os.ReadFile(paths.cachedProgram(name))
+		if err != nil {
+			t.Fatalf("reading the cached %s: %v", name, err)
+		}
+
+		cached[name] = body
+	}
+
+	compiled := false
+
+	tl, out := aBuildCompilingInAContainer(t, repo, "freebsd-amd64", func(t *testing.T, dir string, name string) {
+		compiled = true
+		anELFProgramWrittenTo(t, dir, name, theMeasuredFreeBSDPair)
+	})
+
+	if _, err := tl.runFFmpeg(options{target: "freebsd-amd64"}, out); err != nil {
+		t.Fatalf("the build refused the target: %v\n%s", err, out.String())
+	}
+
+	said := out.String()
+
+	if !compiled {
+		t.Error("the build reused a cache entry whose notice carries no licence text")
+	}
+
+	if strings.Contains(said, "reusing") {
+		t.Errorf("the build reused a cache entry whose notice carries no licence text:\n%s", said)
+	}
+
+	if !strings.Contains(said, "no proof") {
+		t.Errorf("the build did not name the stale cache entry it compiled over:\n%s", said)
+	}
+
+	notice, err := os.ReadFile(filepath.Join(paths.bundle, "FFMPEG.txt"))
+	if err != nil {
+		t.Fatalf("the bundle directory holds no FFMPEG.txt: %v\n%s", err, said)
+	}
+
+	if !bytes.HasPrefix(notice, theLicenceTextTheArchiveCarries) {
+		t.Errorf("the published notice does not open with the licence text:\n%s", notice)
+	}
+
+	if string(notice) == stale {
+		t.Errorf("the bundle directory carries the stale notice the entry held:\n%s", notice)
+	}
+
+	for _, name := range []string{"ffmpeg.gz", "ffprobe.gz"} {
+		published, err := os.ReadFile(filepath.Join(paths.bundle, name))
+		if err != nil {
+			t.Fatalf("reading the published %s: %v\n%s", name, err, said)
+		}
+
+		if bytes.Equal(published, cached[name]) {
+			t.Errorf("the published %s is the bytes the stale entry held: the run published from an entry it should not have reused", name)
+		}
+	}
+
+	settled, err := os.ReadFile(filepath.Join(paths.cached, ffmpegLicenceName))
+	if err != nil {
+		t.Fatalf("the stale entry holds no notice after the run compiled over it: %v\n%s", err, said)
+	}
+
+	if !bytes.HasPrefix(settled, theLicenceTextTheArchiveCarries) {
+		t.Errorf("the cache entry still holds a notice without the licence text after the run compiled over it:\n%s", settled)
+	}
+}
+
+// A stale entry on a macOS target, on a machine that cannot compile macOS, meets the run's refusal
+// for a compile it cannot start rather than a silent reuse of the stale notice: the release run
+// reports the target as one it wrote no archive for, and a run asked for this one target is refused
+// outright. The refusal names the target, the SDK the record pins, and the tree the machine has not
+// prepared.
+func TestAStaleCacheEntryOnAMacOSTargetMeetsTheRefusalRatherThanAReuse(t *testing.T) {
+	repo := t.TempDir()
+
+	const stale = "proved by a run of the build before the licence text joined the notice"
+
+	aCacheEntryFor(t, repo, "macos-arm64", stale)
+
+	record := bundle.ReadManifest().Targets["macos-arm64"]
+
+	// A home that holds no prepared sysroot: the run looks for the tree its record pins and finds
+	// none prepared for it.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(darwinSysrootVariable, "")
+
+	tl := &tool{
+		repo:   repo,
+		errout: io.Discard,
+		resolve: func(name string) (string, error) {
+			return name, nil
+		},
+		machine: func() host { return theReleaseHost },
+		theRun: func(argv []string, stdin []byte) ([]byte, error) {
+			return []byte(theContainerMachineHasTheseCores + "\n"), nil
+		},
+		source: func(ffmpegSource, bundle.Manifest) error {
+			return nil
+		},
+		execute: func(s step) error {
+			t.Errorf("the run planned work for a target whose entry is stale and whose sysroot is not prepared: %s", s.label)
+			return nil
+		},
+	}
+
+	out := &bytes.Buffer{}
+
+	wroteNone, err := tl.runFFmpeg(options{sub: subDist, target: "macos-arm64"}, out)
+	if err != nil {
+		t.Fatalf("the release run was refused outright, and the release it was asked for has other archives in it: %v\n%s", err, out.String())
+	}
+
+	said := out.String()
+
+	if !wroteNone {
+		t.Errorf("the release run reported work for a target it has no prepared sysroot to compile: %s", said)
+	}
+
+	if strings.Contains(said, "reusing") {
+		t.Errorf("the release run reused the stale entry instead of meeting its refusal:\n%s", said)
+	}
+
+	for _, want := range []string{"macos-arm64", record.Sysroot.SDK, "prepared sysroot"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("what the release run says, %q, does not name %q", said, want)
+		}
+	}
+
+	// A run asked for this one target's ffmpeg is refused outright, with the same words.
+	_, err = tl.runFFmpeg(options{target: "macos-arm64"}, out)
+	if err == nil {
+		t.Fatalf("the run planned a compile with no prepared sysroot to read: %s", out.String())
+	}
+
+	for _, want := range []string{"macos-arm64", record.Sysroot.SDK, "prepared sysroot"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not name %q", err.Error(), want)
+		}
+	}
+}
+
 // When an entry does carry the licence the compiling run wrote, that text is what the release
 // publishes: the run that only reused the pair composes nothing of its own.
 func TestTheLicencePublishedForAReusedPairIsTheTextStoredWithThatPair(t *testing.T) {
@@ -1353,7 +1603,7 @@ func TestTheLicencePublishedForAReusedPairIsTheTextStoredWithThatPair(t *testing
 
 	const proved = "proved on the machine that compiled this pair, and nobody else"
 
-	aCacheEntryFor(t, repo, "freebsd-amd64", proved)
+	aCacheEntryFor(t, repo, "freebsd-amd64", aCacheNoticeCarryingTheLicenceText(proved))
 
 	tl, out := aBuildCompilingInAContainer(t, repo, "freebsd-amd64", func(t *testing.T, dir string, name string) {
 		anELFProgramWrittenTo(t, dir, name, theMeasuredFreeBSDPair)
@@ -1368,7 +1618,7 @@ func TestTheLicencePublishedForAReusedPairIsTheTextStoredWithThatPair(t *testing
 		t.Fatalf("reading the licence the build published: %v\n%s", err, out.String())
 	}
 
-	if string(body) != proved {
+	if string(body) != aCacheNoticeCarryingTheLicenceText(proved) {
 		t.Errorf("the published licence is not the text stored beside the pair:\n%s", body)
 	}
 }
@@ -1404,7 +1654,7 @@ func TestACacheEntryHoldingTheOlderNoticeNameIsStillReused(t *testing.T) {
 
 	const proved = "proved by the run that compiled this pair, at the name that build wrote"
 
-	aWarmCacheEntryFromBeforeTheNoticeRename(t, repo, "freebsd-amd64", proved)
+	aWarmCacheEntryFromBeforeTheNoticeRename(t, repo, "freebsd-amd64", aCacheNoticeCarryingTheLicenceText(proved))
 
 	paths := ffmpegPathsFor(repo, bundle.ReadManifest(), "freebsd-amd64")
 
@@ -1460,7 +1710,7 @@ func TestACacheEntryHoldingTheOlderNoticeNameIsStillReused(t *testing.T) {
 		t.Fatalf("the bundle directory holds no %s: %v\n%s", "FFMPEG.txt", err, said)
 	}
 
-	if string(notice) != proved {
+	if string(notice) != aCacheNoticeCarryingTheLicenceText(proved) {
 		t.Errorf("the published notice is not the text the reused entry stored:\n%s", notice)
 	}
 }
@@ -1472,7 +1722,7 @@ func TestAReusedEntrySettlesItsNoticeToTheNameThisBuildWrites(t *testing.T) {
 
 	const proved = "proved by the run that compiled this pair, at the name that build wrote"
 
-	aWarmCacheEntryFromBeforeTheNoticeRename(t, repo, "freebsd-amd64", proved)
+	aWarmCacheEntryFromBeforeTheNoticeRename(t, repo, "freebsd-amd64", aCacheNoticeCarryingTheLicenceText(proved))
 
 	paths := ffmpegPathsFor(repo, bundle.ReadManifest(), "freebsd-amd64")
 
@@ -1489,7 +1739,7 @@ func TestAReusedEntrySettlesItsNoticeToTheNameThisBuildWrites(t *testing.T) {
 		t.Fatalf("the cache entry this run reused holds no %s beside its pair: %v\n%s", "FFMPEG.txt", err, out.String())
 	}
 
-	if string(body) != proved {
+	if string(body) != aCacheNoticeCarryingTheLicenceText(proved) {
 		t.Errorf("the settled notice is not the text the entry stored:\n%s", body)
 	}
 
@@ -1504,7 +1754,7 @@ func TestAReusedEntryHoldingTheNoticeUnderThisBuildsNameBeholdsTheSame(t *testin
 
 	const proved = "proved by the run that compiled this pair, at the name this build writes"
 
-	aCacheEntryFor(t, repo, "freebsd-amd64", proved)
+	aCacheEntryFor(t, repo, "freebsd-amd64", aCacheNoticeCarryingTheLicenceText(proved))
 
 	paths := ffmpegPathsFor(repo, bundle.ReadManifest(), "freebsd-amd64")
 
@@ -1531,7 +1781,7 @@ func TestAReusedEntryHoldingTheNoticeUnderThisBuildsNameBeholdsTheSame(t *testin
 		t.Fatalf("the cache entry this run reused holds no %s beside its pair: %v\n%s", "FFMPEG.txt", err, said)
 	}
 
-	if string(body) != proved {
+	if string(body) != aCacheNoticeCarryingTheLicenceText(proved) {
 		t.Errorf("the notice in the reused entry changed: this run composes nothing of its own about a pair it did not compile:\n%s", body)
 	}
 }
@@ -1583,7 +1833,7 @@ func TestAHostRunReusingItsOwnEntrySettlesThatEntryToo(t *testing.T) {
 
 	const proved = "proved by this machine's own run, at the name an earlier build wrote"
 
-	aWarmCacheEntryFromBeforeTheNoticeRename(t, repo, "linux-amd64", proved)
+	aWarmCacheEntryFromBeforeTheNoticeRename(t, repo, "linux-amd64", aCacheNoticeCarryingTheLicenceText(proved))
 
 	manifest := bundle.ReadManifest()
 
@@ -1609,7 +1859,7 @@ func TestAHostRunReusingItsOwnEntrySettlesThatEntryToo(t *testing.T) {
 		t.Fatalf("the entry this host run reused holds no %s beside its pair: %v\n%s", "FFMPEG.txt", err, said)
 	}
 
-	if string(body) != proved {
+	if string(body) != aCacheNoticeCarryingTheLicenceText(proved) {
 		t.Errorf("the settled notice is not the text the entry stored:\n%s", body)
 	}
 
@@ -1622,7 +1872,7 @@ func TestAHostRunReusingItsOwnEntrySettlesThatEntryToo(t *testing.T) {
 		t.Fatalf("the bundle directory holds no %s: %v\n%s", "FFMPEG.txt", err, said)
 	}
 
-	if string(published) != proved {
+	if string(published) != aCacheNoticeCarryingTheLicenceText(proved) {
 		t.Errorf("the published notice is not the text the reused entry stored:\n%s", published)
 	}
 }
@@ -1805,6 +2055,14 @@ func aCacheEntryFor(t *testing.T, repo string, target string, licence string) {
 			t.Fatalf("writing the licence beside the cached pair: %v", err)
 		}
 	}
+}
+
+// aCacheNoticeCarryingTheLicenceText is the notice shape a run of this build leaves in the cache
+// entry it fills: the licence text the archive carries at the head, and the run's own words beneath.
+// A test seeds it where an entry must be reusable, and keeps the words beneath its own, so the test
+// can say whether the reuse path published the entry's text or composed its own.
+func aCacheNoticeCarryingTheLicenceText(beneath string) string {
+	return string(theLicenceTextTheArchiveCarries) + beneath
 }
 
 // The source is fetched once and kept: a release tarball already there
@@ -2055,6 +2313,57 @@ func TestTheBuildSaysWhatTheFfmpegItCompiledIsAndUnderWhatLicence(t *testing.T) 
 
 	if text := ffmpegLicence(changed, "freebsd-amd64"); strings.Contains(text, "aac") {
 		t.Error("the licence text promises a codec to a recipe that stopped enabling every switch for it")
+	}
+}
+
+// The archive carries the licence text itself, so the notice every release
+// carries opens with the licence the release stands under, byte for byte,
+// and the provenance notice follows below it unchanged. A reader of the
+// archive holds the licence the binary was used under, not a pointer to it.
+func TestTheNoticeEveryReleaseCarriesOpensWithTheLicenceTextItself(t *testing.T) {
+	licenceText, err := os.ReadFile(filepath.Join("licences", "COPYING.LGPLv2.1"))
+	if err != nil {
+		t.Fatalf("the build cannot read the licence text it is to carry: %v", err)
+	}
+
+	// The notice opens the same way in both generators, whatever the pair's
+	// provenance is: the licence text comes first, and the notice's own first
+	// line is what follows it.
+	const theNoticeOpens = "# The ffmpeg this server carries"
+
+	manifest := bundle.ReadManifest()
+
+	// The supplied generator writes two shapes of notice — one for a run it
+	// saw, one for a pair reused from a cache — and both carry the licence
+	// the same way, so every target is checked under both.
+	for target := range manifest.Targets {
+		for _, text := range []string{
+			ffmpegLicence(manifest, target),
+			suppliedFFMpegLicence(manifest, target, aRunOfTheBinaries()),
+			suppliedFFMpegLicence(manifest, target, theRunOfTheBinaries{}),
+		} {
+			if !strings.HasPrefix(text, string(licenceText)) {
+				opens := text
+				if len(opens) > 60 {
+					opens = opens[:60]
+				}
+
+				t.Errorf("a notice for %s does not open with the licence text the release carries; it opens with %q", target, opens)
+
+				continue
+			}
+
+			follows := text[len(licenceText):]
+
+			if !strings.HasPrefix(follows, theNoticeOpens) {
+				opens := follows
+				if len(opens) > 60 {
+					opens = opens[:60]
+				}
+
+				t.Errorf("the notice for %s does not continue with the provenance notice after the licence text; it continues with %q", target, opens)
+			}
+		}
 	}
 }
 
@@ -2577,13 +2886,27 @@ func TestTheBuildSaysWhatSuppliedBinariesAreAndUnderWhatLicence(t *testing.T) {
 		}
 	}
 
+	// The file opens with the licence text itself, and the licence speaks of
+	// programs in its own right, so the claims the notice must not make are
+	// read from the notice below it: the notice says nothing of a program
+	// digest and no wording of the compiled pair's notice.
+	licenceText, err := os.ReadFile(filepath.Join("licences", "COPYING.LGPLv2.1"))
+	if err != nil {
+		t.Fatalf("the build cannot read the licence text it is to carry: %v", err)
+	}
+
+	notice, found := strings.CutPrefix(text, string(licenceText))
+	if !found {
+		t.Fatalf("the licence text for supplied binaries does not open with the licence text the release carries:\n%s", text)
+	}
+
 	for _, not := range []string{
 		"programs",
 		"ffmpeg  sha256",
 		"compiled from source for macos-arm64. It converts",
 	} {
-		if strings.Contains(text, not) {
-			t.Errorf("the licence text says %q, which is not true of binaries this build did not compile in a container:\n%s", not, text)
+		if strings.Contains(notice, not) {
+			t.Errorf("the notice for supplied binaries says %q, which is not true of binaries this build did not compile in a container:\n%s", not, notice)
 		}
 	}
 }
