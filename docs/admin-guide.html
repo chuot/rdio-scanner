@@ -589,8 +589,9 @@ footer.site .signoff {
 
   <h4>The release</h4>
   <ul>
-    <li>Each archive unpacks flat: this guide as the operating documentation, the listener's guide, and the
-        ffmpeg licence as plain text, all beside the program.
+    <li>Each archive unpacks flat: this guide as the operating documentation, the listener's guide, the
+        licences of every package the server is built with, and the ffmpeg licence as plain text, all
+        beside the program.
         <a href="#ch-04-installation">Chapter 4</a> names those files and the install path.</li>
   </ul>
 
@@ -883,10 +884,16 @@ matches the machine that imports audio — for a Raspberry Pi 3 or 4, that is
 <code>linux-arm64</code>. Each archive unpacks flat, and the commands
 below unpack one into the current directory, which then holds
 <code>rdio-scanner</code>, the guides <code>admin-guide.html</code>
-and <code>user-guide.html</code>, and <code>FFMPEG.txt</code>:</p>
+and <code>user-guide.html</code>, <code>THIRD-PARTY-LICENSES.txt</code>,
+and <code>FFMPEG.txt</code>:</p>
 <pre><code>cd /opt
 unzip ~/Downloads/rdio-scanner-linux-amd64-v8.0.0.zip
 ./rdio-scanner</code></pre>
+<p>Two of those files are licence text. <code>THIRD-PARTY-LICENSES.txt</code>
+carries the full licence of every package the server is built with — every Go
+module linked into the program, and the npm packages that build the two web
+applications. <code>FFMPEG.txt</code> carries the licence of the ffmpeg the
+program embeds, and the record of how this build compiled it.</p>
 <p>The release for your platform runs immediately; there is no installer and
 nothing to configure first. Start it as described in
 <a href="#ch-05-first-run">First Run</a> and return here for the upgrade

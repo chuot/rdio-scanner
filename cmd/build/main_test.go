@@ -109,6 +109,13 @@ func fakeRun(declared source, failAt string) (*tool, *bytes.Buffer, *[]step) {
 			return []archiveFile{{name: "rdio-scanner", body: []byte("the binary")}}, nil
 		},
 
+		// The drift stand-in answers that the checked-in licences file is the
+		// generated one, so the drift refusal itself is tested with the injection
+		// a test asks for and the real check is tested in licences_test.go.
+		licencesDrift: func(string) error {
+			return nil
+		},
+
 		archive: func(path string, files []archiveFile) error {
 			record(step{label: subArchive, result: path})
 
@@ -623,6 +630,7 @@ func TestADistRunArchivesTheBinaryItCompiled(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary from an earlier build")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
+	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	tl, _, _ := fakeRun(released, "")
@@ -712,6 +720,7 @@ func TestTheSecondOfTwoReleaseRunsArchivesAProgramThatReportsItsOwnVersion(t *te
 
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
+	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	// A release is built from a commit, so everything these runs read is committed before
@@ -837,6 +846,7 @@ func TestASecondReleaseRunOfTheSameVersionRecordsNoServerStepAndStillWritesTheAr
 
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
+	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	for _, args := range [][]string{
@@ -1003,6 +1013,43 @@ func TestADistRunAskedForAPrereleaseStillRefusesAnUncommittedTree(t *testing.T) 
 
 	if len(*ran) != 0 {
 		t.Errorf("the run built %d steps after refusing the tree: %v", len(*ran), *ran)
+	}
+}
+
+// A release whose checked-in licences file has drifted from the dependency
+// graph refuses the run before it builds anything, and says what the drift is
+// and what regenerates the file.
+func TestADistRunRefusesALicencesFileThatHasDriftedFromTheGraph(t *testing.T) {
+	tl, out, ran := fakeRun(released, "")
+
+	errout := &bytes.Buffer{}
+
+	tl.errout = errout
+
+	// The drift the stand-in answers with is the refusal the real check owes a
+	// checked-in file that is not what the graph produces.
+	tl.licencesDrift = func(string) error {
+		return theLicencesDriftError([]byte("a hand-edited file\n"), "the generated file\n")
+	}
+
+	if code := tl.run([]string{"dist"}, out); code != 1 {
+		t.Fatalf("exit code = %d, want 1: a release run asked to build with a drifted licences file", code)
+	}
+
+	for _, want := range []string{"THIRD-PARTY-LICENSES.txt", "drifted", theLicencesRunCommand} {
+		if !strings.Contains(errout.String(), want) {
+			t.Errorf("the refusal %q does not name %s, which is what the operator needs to fix it", errout.String(), want)
+		}
+	}
+
+	// The run refused before it built the release: no ffmpeg was compiled, no
+	// server was built, and no archive was written. The presentation bundles
+	// the run composes before the release are inputs the server embeds, not
+	// the release itself.
+	for _, s := range *ran {
+		if s.label == subFFmpeg || s.label == subServer || s.label == subArchive {
+			t.Errorf("the run ran %s after refusing the drift", s.label)
+		}
 	}
 }
 
@@ -1371,8 +1418,9 @@ func TestAReleaseRunFinishesTheFfmpegPhaseBeforeTheServerCompilesStart(t *testin
 func TestAReleaseRunWritesTheSameArchivesWhicheverWayTheTargetsRan(t *testing.T) {
 	repo := t.TempDir()
 
-	// The fixture tree holds each target's binary, the two guides, and each ready target's
-	// ffmpeg licence, with every file time fixed so both runs archive one identical tree.
+	// The fixture tree holds each target's binary, the two guides, the checked-in
+	// licences file, and each ready target's ffmpeg licence, with every file time
+	// fixed so both runs archive one identical tree.
 	for _, tr := range releaseTargets {
 		target := tr.targetWord()
 
@@ -1382,6 +1430,7 @@ func TestAReleaseRunWritesTheSameArchivesWhicheverWayTheTargetsRan(t *testing.T)
 
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
+	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
 
 	fixEveryFileTime(t, repo, time.Date(2026, 1, 2, 3, 4, 6, 0, time.Local))
 

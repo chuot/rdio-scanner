@@ -69,6 +69,12 @@ type tool struct {
 	// a stand-in answers it, and archive_test.go tests what it does.
 	releaseFiles func(repo string, tr releaseTarget, output string) ([]archiveFile, error)
 
+	// licencesDrift is the check a release run owes before it builds anything:
+	// the checked-in third-party licences file must be what the dependency graph
+	// produces today. A stand-in answers it, and the real check is tested in
+	// licences_test.go.
+	licencesDrift func(repo string) error
+
 	// ffmpeg produces the ffmpeg the server binary built here embeds: fetch, check,
 	// compile in a container, prove what it produced, and cache it for embedding. It
 	// reports the target it wrote no ffmpeg for, and the run carries on without it.
@@ -119,6 +125,10 @@ func newTool(repo string) tool {
 		state:        buildState,
 		releaseFiles: archiveFiles,
 
+		// the release's licences check is a field like the others,
+		// so a test can stand in for it.
+		licencesDrift: theLicencesDrift,
+
 		// the machine and the way programs run on it are wired with the fields,
 		// before any phase is bound, so every bound phase carries them.
 		machine: thisMachine,
@@ -141,7 +151,7 @@ func (t tool) run(args []string, stdout io.Writer) int {
 	if err != nil {
 		// a refused command line is a failure reaching the operator's standard
 		// error with the refused word and the usage line, and it builds nothing.
-		fmt.Fprintf(t.errout, "error  %v\n\nusage: go run ./cmd/build [client|scanner|admin|ffmpeg [goos-goarch]|server|dist [name-arch] [--all] [--allow-dirty]|container [linux-amd64|linux-arm64|linux-arm] [--all]|test|clean|version] [--pre <name>] [-o <path>, for the runs that write a server binary]\n", err)
+		fmt.Fprintf(t.errout, "error  %v\n\nusage: go run ./cmd/build [client|scanner|admin|ffmpeg [goos-goarch]|server|dist [name-arch] [--all] [--allow-dirty]|container [linux-amd64|linux-arm64|linux-arm] [--all]|test|clean|licences|version] [--pre <name>] [-o <path>, for the runs that write a server binary]\n", err)
 
 		return 2
 	}
@@ -206,6 +216,14 @@ func (t tool) run(args []string, stdout io.Writer) int {
 	// a release is gated on, and the suites read the sources, so it needs no build
 	if o.sub == subTest {
 		return t.runTest(o, stdout)
+	}
+
+	// the licences run writes the third-party licences file: it reads the
+	// dependency graph and the client dependencies' lockfile, and needs no
+	// npm, no ffmpeg, and no compiler beyond the go the graph itself answers
+	// with.
+	if o.sub == subLicences {
+		return t.runLicences(stdout)
 	}
 
 	state, err := t.state(t.repo, o)
@@ -369,6 +387,14 @@ func (t tool) runDist(o options, version buildinfo.Version, stdout io.Writer) in
 	// so an impossible request is refused before a single application is built.
 	targets, err := distTargets(o, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
+		return fail(t.errout, err)
+	}
+
+	// the release reads the checked-in licences file as it is committed: a copy
+	// that has drifted from the dependency graph, or is missing, refuses the run
+	// before a single application is built, because the archives would carry a
+	// stale file.
+	if err := t.licencesDrift(t.repo); err != nil {
 		return fail(t.errout, err)
 	}
 

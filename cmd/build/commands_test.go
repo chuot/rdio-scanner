@@ -1422,6 +1422,7 @@ func TestTheOutputPathIsAcceptedOnlyByTheRunsThatCompileAServerBinary(t *testing
 		{"clean", "-o", "./built"},
 		{"version", "-o", "./built"},
 		{"test", "-o", "./built"},
+		{"licences", "-o", "./built"},
 	} {
 		_, err := parseArgs(args)
 		if err == nil {
@@ -1491,6 +1492,47 @@ func TestTheTestRunRefusesWhatItCannotRun(t *testing.T) {
 
 		if !strings.Contains(err.Error(), "test") {
 			t.Errorf("the refusal of %v is %q, which does not name the test run", args, err)
+		}
+	}
+}
+
+// the licences run is a command the tool honours, and it names no target: the
+// file the whole dependency graph decides carries every third party, for every
+// platform.
+func TestTheLicencesRunIsACommandTheToolHonours(t *testing.T) {
+	o, err := parseArgs([]string{"licences"})
+	if err != nil {
+		t.Fatalf("the licences run was refused: %v", err)
+	}
+
+	if o.sub != subLicences {
+		t.Errorf("the run's command is %q, want %s", o.sub, subLicences)
+	}
+
+	if o.target != "" {
+		t.Errorf("the licences run builds for %q, and the licences run names no target", o.target)
+	}
+}
+
+// the licences run refuses what it cannot honour: a target it is asked for,
+// and the flags that belong to other runs' requests, whichever side of the
+// flag the command arrived on.
+func TestTheLicencesRunRefusesWhatItCannotRun(t *testing.T) {
+	for _, args := range [][]string{
+		{"licences", "linux-amd64"},
+		{"licences", "--all"},
+		{"--all", "licences"},
+		{"licences", "--allow-dirty"},
+		{"--allow-dirty", "licences"},
+	} {
+		_, err := parseArgs(args)
+		if err == nil {
+			t.Errorf("%v was accepted, want a refusal naming the licences run", args)
+			continue
+		}
+
+		if !strings.Contains(err.Error(), "licences") {
+			t.Errorf("the refusal of %v is %q, which does not name the licences run", args, err)
 		}
 	}
 }
