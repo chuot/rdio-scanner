@@ -644,7 +644,10 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 	// The assistant endpoint answers as any unmatched path does while the MCP Server
 	// section's switch is off: the gate reads the stored settings on every request,
 	// and the fallback is the very handler the catch-all routes unmatched paths to,
-	// so the answer is identical by construction rather than by copying.
+	// so the answer is identical by construction rather than by copying. A store
+	// that cannot be read is a different reading: a request that carries a session
+	// ID is answered with a transient failure the session survives, and a request
+	// without one keeps this fallback.
 	scannerApp := scannerfrontend.Embedded()
 
 	assistant := mcpSwitch(mcpSettings, s.mcpSurface.Handler(), catchAll(listener, scannerApp))

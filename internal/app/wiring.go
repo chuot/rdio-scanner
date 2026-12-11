@@ -364,17 +364,35 @@ func catchAll(listener http.Handler, app http.Handler) http.HandlerFunc {
 	}
 }
 
+// mcpSessionIDHeader names the header the MCP Streamable HTTP transport
+// carries on every request that belongs to an established session. The SDK
+// keeps its own copy of the name unexported, so the gate names it itself.
+const mcpSessionIDHeader = "Mcp-Session-Id"
+
 // mcpSwitch gates the assistant endpoint by the switch in the MCP Server section:
 // every request reads the stored settings, and the surface answers only while the
 // switch is on, so a save takes effect the moment it lands and needs no restart
-// either way. A switch that is off — or a store that cannot be read — leaves /mcp
-// answering as any unmatched path does, through the same fallback the catch-all
-// routes to.
+// either way. A switch that is off leaves /mcp answering as any unmatched path
+// does, through the same fallback the catch-all routes to. A store that cannot be
+// read is a transient failure, not a switch that is off: a request that carries a
+// session ID is answered with a status the MCP client treats as transient and
+// keeps its connection for, so the session survives the window the store could
+// not be read, while a request without one keeps the fallback's answer and a
+// probe still cannot tell whether the path exists.
 func mcpSwitch(settings ports.McpSettingsStore, surface, fallback http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		stored, err := settings.ReadMcpSettings(r.Context())
 		if err == nil && stored.Enabled {
 			surface.ServeHTTP(w, r)
+
+			return
+		}
+
+		if err != nil && r.Header.Get(mcpSessionIDHeader) != "" {
+			// The client treats 503 as a transient failure: the connection stays
+			// open, the session survives the window the store could not be read,
+			// and the session's next request is answered once the store answers.
+			w.WriteHeader(http.StatusServiceUnavailable)
 
 			return
 		}
