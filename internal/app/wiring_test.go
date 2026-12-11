@@ -617,10 +617,15 @@ func (pruned *recordedPruning) Handle(ctx context.Context, cmd application.Prune
 }
 
 // The switch in the MCP Server section decides, per request, whether the
-// assistant endpoint answers at all: the gate reads the stored settings on every
-// request, and a switch that is off — or a store that cannot be read — leaves
+// assistant endpoint answers at all: the gate reads the stored settings on
+// every request, and the readings are three — a switch that is on, a switch
+// that is off, and a store that cannot be read. A switch that is off leaves
 // /mcp answering as any unmatched path does, through the fallback the
-// catch-all routes to.
+// catch-all routes to. A store that cannot be read is a transient failure,
+// not a switch that is off: a request that carries a session ID is answered
+// with a status the MCP client treats as transient and keeps its connection
+// for, while a request without one keeps the fallback's answer, so a probe
+// still cannot tell whether the path exists.
 
 // The assistant endpoint answers while the section's switch is on: the gate
 // hands the request to the surface, and the surface's answer is what arrives.
@@ -666,9 +671,10 @@ func TestTheAssistantEndpointAnswersAsAnUnmatchedPathWhenTheSwitchIsOff(t *testi
 	}
 }
 
-// A store that cannot be read answers as the switch off does: a page or a knock
-// about /mcp is answered as an unmatched path rather than with a failure, the
-// same way a server that never had the surface answers.
+// A knock about /mcp that carries no session ID is answered as any unmatched
+// path is, even while the store cannot be read: the request goes to the
+// fallback rather than to a failure, the same way a server that never had the
+// surface answers, so a probe cannot tell whether the path exists.
 func TestTheAssistantEndpointAnswersAsAnUnmatchedPathWhenTheSettingsCannotBeRead(t *testing.T) {
 	surface := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("the surface answered a request whose settings could not be read")
@@ -686,5 +692,67 @@ func TestTheAssistantEndpointAnswersAsAnUnmatchedPathWhenTheSettingsCannotBeRead
 
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want the fallback's answer: the settings could not be read", rec.Code)
+	}
+}
+
+// A request that carries a session ID is answered with a transient failure
+// while the store cannot be read: the MCP client treats the answer as
+// transient and keeps the connection, so the session survives the lock window
+// and is answered again once the store answers. Neither the surface nor the
+// fallback runs for the request.
+func TestTheAssistantEndpointKeepsAStoredSessionWhenTheSettingsCannotBeRead(t *testing.T) {
+	surface := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the surface answered a request whose settings could not be read")
+	})
+
+	fallbackCalled := false
+
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fallbackCalled = true
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	gate := mcpSwitch(&fakes.McpSettings{Err: fmt.Errorf("the options table is unreadable")}, surface, fallback)
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("Mcp-Session-Id", "the-session-the-surface-issued")
+
+	rec := httptest.NewRecorder()
+
+	gate.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503: a session outlives a store that cannot be read", rec.Code)
+	}
+
+	if fallbackCalled {
+		t.Error("the fallback answered a request that carried a session ID under a read failure")
+	}
+}
+
+// Turning the switch off turns the endpoint away for every request, including
+// one that carries a session ID: the boundary the read-failure reading must
+// not cross. A switch that is off is a decision, and closing the sessions it
+// already issued is the decision's point.
+func TestTheAssistantEndpointTurnsASessionCarryingRequestAwayWhenTheSwitchIsOff(t *testing.T) {
+	surface := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the surface answered a request the switch should have turned away")
+	})
+
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	gate := mcpSwitch(&fakes.McpSettings{Stored: domain.McpSettings{Enabled: false}}, surface, fallback)
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("Mcp-Session-Id", "the-session-the-surface-issued")
+
+	rec := httptest.NewRecorder()
+
+	gate.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want the fallback's answer: the switch is off, session ID or none", rec.Code)
 	}
 }
