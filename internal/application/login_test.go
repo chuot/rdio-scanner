@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -347,6 +348,64 @@ func TestLoginHandlerCountsAttemptsSeparatelyForEachAddress(t *testing.T) {
 
 	if result.Outcome != AdminLoginAccepted {
 		t.Errorf("outcome = %q, want an address's budget to belong to that address alone", result.Outcome)
+	}
+}
+
+// The brute-force budget is server state every login request from one address shares, and the
+// HTTP layer drives the handler from more than one connection at a time. A burst straddling
+// the bound is the shape that matters: the count is spent under the handler's mutex, the
+// caller examines a copy of it rather than the history itself, and the race detector stays
+// quiet — no caller examines a count another caller is spending. The lockout warning belongs
+// to the one attempt that crosses the bound, and is written exactly once however many arrive.
+func TestLoginHandlerCountsConcurrentAttemptsFromOneAddressRaceFree(t *testing.T) {
+	fixture := newLoginFixture()
+
+	// Spend the budget up to its bound first, so the burst below straddles it: the first
+	// caller of the burst crosses the bound and the rest arrive already spent.
+	for attempt := 1; attempt <= 3; attempt++ {
+		if _, err := fixture.attempt("wrong credential"); err != nil {
+			t.Fatalf("login attempt %d: %v", attempt, err)
+		}
+	}
+
+	const callers = 64
+
+	var release sync.WaitGroup
+	var arrived sync.WaitGroup
+
+	release.Add(1)
+
+	for i := 0; i < callers; i++ {
+		arrived.Add(1)
+
+		go func() {
+			defer arrived.Done()
+
+			release.Wait()
+
+			if _, err := fixture.login.Handle(context.Background(), AdminLoginCommand{
+				RemoteAddr: adminAddress,
+				Credential: "wrong credential",
+			}); err != nil {
+				t.Errorf("Handle: %v", err)
+			}
+		}()
+	}
+
+	release.Done()
+	arrived.Wait()
+
+	lockouts := 0
+
+	for _, entry := range fixture.entries() {
+		if entry.Message == "too many login attempts from "+adminAddress {
+			lockouts++
+		}
+	}
+
+	if lockouts != 1 {
+		t.Errorf("the log carries %d lockout warnings, want exactly one: the warning belongs to the "+
+			"one attempt that crossed the bound, however many arrive at once", lockouts)
 	}
 }
 

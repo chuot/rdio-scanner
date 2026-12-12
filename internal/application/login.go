@@ -222,8 +222,10 @@ func (handler *AdminLoginHandler) Handle(ctx context.Context, cmd AdminLoginComm
 // countAttempt records that an address made one more attempt and returns its history. The
 // instant is refreshed on every attempt, including the refused ones, and a history whose
 // most recent attempt is older than the window starts over: a budget measured over a window
-// is a budget the window renews.
-func (handler *AdminLoginHandler) countAttempt(remoteAddr string) *loginAttempt {
+// is a budget the window renews. The history comes back by value: the count is spent under
+// the mutex and copied out, so the caller examines the count the window decided and never a
+// history another caller is spending.
+func (handler *AdminLoginHandler) countAttempt(remoteAddr string) loginAttempt {
 	handler.mutex.Lock()
 	defer handler.mutex.Unlock()
 
@@ -250,7 +252,7 @@ func (handler *AdminLoginHandler) countAttempt(remoteAddr string) *loginAttempt 
 		}
 	}
 
-	return attempt
+	return *attempt
 }
 
 // forgetAttempt clears the attempt history of the address that just signed in: the budget
