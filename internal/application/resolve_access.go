@@ -116,19 +116,19 @@ func (handler *ResolveAccessQueryHandler) Handle(ctx context.Context, query Reso
 		return ResolveAccessQueryResult{Outcome: domain.AccessResolvedAnonymous, Access: domain.NewAccess()}, nil
 	}
 
-	attempt := handler.historyFor(query.Address)
-
 	// Presenting nothing is not guessing: the listener socket's prompt costs a session
 	// nothing and each presented code costs one attempt, so the stateless surface charges
 	// only non-empty codes.
 	if query.Code == "" {
-		handler.warnOnce(ctx, attempt, query.Address, "a caller from %s presented no access code")
+		handler.warnOnce(ctx, query.Address, "a caller from %s presented no access code")
 
 		return ResolveAccessQueryResult{Outcome: domain.AccessRefusedUnknown}, nil
 	}
 
-	attempt.Count++
-	attempt.Date = handler.clock.Now()
+	// The attempt is spent under the mutex and the budget comes back by value: the count is
+	// examined before the credential is looked at, and the examination reads the copy, so no
+	// caller examines — or spends — the address's budget unlocked.
+	attempt := handler.chargeAttempt(query.Address)
 
 	if attempt.Count > accessAttemptsMax {
 		return ResolveAccessQueryResult{Outcome: domain.AccessRefusedBudget}, nil
@@ -138,7 +138,7 @@ func (handler *ResolveAccessQueryHandler) Handle(ctx context.Context, query Reso
 	if !ok {
 		// A wrong guess at a credential is not kept in a log an operator reads: the
 		// warning names the address, once per window.
-		handler.warnOnce(ctx, attempt, query.Address, "a caller from %s presented an access code that is not valid")
+		handler.warnOnce(ctx, query.Address, "a caller from %s presented an access code that is not valid")
 
 		return ResolveAccessQueryResult{Outcome: domain.AccessRefusedUnknown}, nil
 	}
@@ -156,15 +156,28 @@ func (handler *ResolveAccessQueryHandler) Handle(ctx context.Context, query Reso
 	return ResolveAccessQueryResult{Outcome: domain.AccessResolvedCode, Access: access}, nil
 }
 
-// historyFor is the address's standing budget, aged to the current window: created on first
-// sight, cleared when its window has passed, and dropped — along with every history quiet
-// longer than the window — so the map cannot grow without bound. It spends nothing: the caller
-// spends an attempt by incrementing the count it gets back, and the count is examined before
-// the credential is looked at, the way the listener socket's bound is.
-func (handler *ResolveAccessQueryHandler) historyFor(address string) *accessAttempt {
+// chargeAttempt is the address's standing budget, aged and spent in one hold of the mutex:
+// created on first sight, cleared when its window has passed, charged with this attempt, and
+// handed back by value. The copy is the point: the caller examines the count it gets and never
+// the history itself, so the count no goroutine can reach is spent under the lock, and the
+// count is examined before the credential is looked at, the way the listener socket's bound is.
+func (handler *ResolveAccessQueryHandler) chargeAttempt(address string) accessAttempt {
 	handler.mutex.Lock()
 	defer handler.mutex.Unlock()
 
+	attempt := handler.ageHistory(address)
+
+	attempt.Count++
+	attempt.Date = handler.clock.Now()
+
+	return *attempt
+}
+
+// ageHistory is the address's standing budget, aged to the current window: created on first
+// sight and cleared when its window has passed. Every history quiet longer than the window is
+// dropped here too, as the login budget drops them: a map that only ever grows is a memory a
+// brute-force tool fills with spoofed keys. The caller must hold the mutex.
+func (handler *ResolveAccessQueryHandler) ageHistory(address string) *accessAttempt {
 	attempt, ok := handler.attempts[address]
 	if !ok {
 		attempt = &accessAttempt{}
@@ -176,8 +189,6 @@ func (handler *ResolveAccessQueryHandler) historyFor(address string) *accessAtte
 		attempt.Warned = false
 	}
 
-	// Quiet histories are dropped here, as the login budget drops them: a map that only
-	// ever grows is a memory a brute-force tool fills with spoofed keys.
 	for key, history := range handler.attempts {
 		if key != address && handler.clock.Now().Sub(history.Date) > accessAttemptsWindow {
 			delete(handler.attempts, key)
@@ -196,9 +207,12 @@ func (handler *ResolveAccessQueryHandler) forgetAttempt(address string) {
 }
 
 // warnOnce files one warning about an address that is presenting codes the server does not carry,
-// and files it only for the first such attempt of its window.
-func (handler *ResolveAccessQueryHandler) warnOnce(ctx context.Context, attempt *accessAttempt, address string, message string) {
+// and files it only for the first such attempt of its window. The history is looked up under the
+// same hold that reads and sets the warning flag, so the flag is never read or set unlocked.
+func (handler *ResolveAccessQueryHandler) warnOnce(ctx context.Context, address string, message string) {
 	handler.mutex.Lock()
+
+	attempt := handler.ageHistory(address)
 
 	if attempt.Warned {
 		handler.mutex.Unlock()

@@ -18,6 +18,7 @@ package application
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -329,6 +330,41 @@ func TestResolveAccessReportsAFailureWhenTheAccessListCannotBeRead(t *testing.T)
 	if _, err := handler.Handle(context.Background(), ResolveAccessQuery{Address: "203.0.113.7", Code: resolveAccessCode}); err == nil {
 		t.Errorf("Handle reported no failure, want the failure the server could not complete")
 	}
+}
+
+// The brute-force budget is server state every request that resolves an access credential
+// shares. Many callers from one address arrive at once, so the counter and its window stamp
+// are read and written under the handler's mutex and the race detector must stay quiet: a
+// caller must not spend an attempt on a counter another caller is reading or writing.
+func TestResolveAccessCountsConcurrentAttemptsFromOneAddressRaceFree(t *testing.T) {
+	handler, _, _, _ := newResolveAccessFixture(t, resolveAccessList(wildcardResolveScope()))
+
+	const callers = 64
+
+	var release sync.WaitGroup
+	var arrived sync.WaitGroup
+
+	release.Add(1)
+
+	for i := 0; i < callers; i++ {
+		arrived.Add(1)
+
+		go func() {
+			defer arrived.Done()
+
+			release.Wait()
+
+			if _, err := handler.Handle(context.Background(), ResolveAccessQuery{
+				Address: "203.0.113.7",
+				Code:    "000000",
+			}); err != nil {
+				t.Errorf("Handle: %v", err)
+			}
+		}()
+	}
+
+	release.Done()
+	arrived.Wait()
 }
 
 func wildcardResolveScope() domain.AccessScope {
