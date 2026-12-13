@@ -39,6 +39,55 @@ func TestTheProberReportsWhetherItsProgramRanItsProbe(t *testing.T) {
 	}
 }
 
+// TestTheProberDropsItsClaimWhenTheProgramCannotBeRun: a deployment can lose ffprobe
+// after startup — an upgrade, a cleanup, a container rebuilt without it. The next probe
+// observes the program cannot be run, and the claim drops, so the status view stops
+// claiming a prober that is not there — the way the converter drops its claim.
+func TestTheProberDropsItsClaimWhenTheProgramCannotBeRun(t *testing.T) {
+	program := aProberProgramIsGiven(t)
+	prober := NewProberAt(program, t.TempDir())
+
+	if !prober.Available() {
+		t.Fatal("Available() = false for a program that answered the version probe, want true")
+	}
+
+	if err := os.Remove(program); err != nil {
+		t.Fatalf("the test cannot remove the program it was given: %v", err)
+	}
+
+	if _, err := prober.Probe(context.Background(), ports.AudioFile{
+		Filename: "call.wav",
+		Mime:     "audio/wav",
+		Data:     []byte("this is not a recording, it is a sentence about a recording"),
+	}); err == nil {
+		t.Fatal("a probe of a program that is gone reported no failure")
+	}
+
+	if prober.Available() {
+		t.Error("Available() = true after a probe found the program cannot be run, want false: the status view must not claim a prober that is gone")
+	}
+}
+
+// TestTheProberKeepsItsClaimWhenTheProgramRefusedTheRecording: a program that ran and
+// refused the recording is not a program that is gone — the refusal is about the
+// recording, not the deployment. The claim stands, the way the converter's does, and
+// the next recording gets its measurement.
+func TestTheProberKeepsItsClaimWhenTheProgramRefusedTheRecording(t *testing.T) {
+	prober := NewProberAt(aProberProgramThatRefusesTheRecording(t), t.TempDir())
+
+	if _, err := prober.Probe(context.Background(), ports.AudioFile{
+		Filename: "call.wav",
+		Mime:     "audio/wav",
+		Data:     []byte("this is not a recording, it is a sentence about a recording"),
+	}); err == nil {
+		t.Fatal("a probe program that refused the recording reported no failure")
+	}
+
+	if !prober.Available() {
+		t.Error("Available() = false after the program ran and refused the recording, want true: a program that ran is not a program that is gone")
+	}
+}
+
 // TestTheProberReportsWhyTheProgramRefusedTheRecording: the reason a recording was
 // refused is what an administrator reads in order to fix the recording that could
 // not be measured. The probe program states its reason on its standard error, and

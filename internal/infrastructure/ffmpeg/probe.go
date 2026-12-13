@@ -45,7 +45,8 @@ type Prober struct {
 	// writes its programs into — created on first use and emptied by every probe.
 	workDir string
 
-	// available is whether the version probe — `ffprobe -hide_banner -version` — ran at all.
+	// available is whether this prober can run its probe: the startup version probe
+	// decides the claim, and a probe that observes the program cannot be run clears it.
 	available bool
 
 	// warned records that the missing prober has already been reported: one line per server
@@ -138,6 +139,17 @@ func (prober *Prober) Probe(ctx context.Context, in ports.AudioFile) (time.Durat
 
 		if strings.TrimSpace(report) == "" {
 			report = err.Error()
+
+			// A program that could not be run is gone: the claim drops, and the
+			// status view stops claiming a prober that is not there. A run a
+			// cancelled context killed is not a program that is gone — the program
+			// started and the caller went away — so the claim stands and the next
+			// probe runs.
+			if command.Process == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				prober.mutex.Lock()
+				prober.available = false
+				prober.mutex.Unlock()
+			}
 		}
 
 		if len(report) > 512 {
