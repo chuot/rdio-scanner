@@ -552,6 +552,48 @@ func TestLoginEndpointClearsTheAttemptsAfterASuccessfulLogin(t *testing.T) {
 	}
 }
 
+// A body over the cap is refused before it is decoded whole: the decode is the expensive work the
+// endpoint does before it has accepted anything, and the attempt budget is spent only after it, so
+// an uncapped body is memory and CPU spent on every connection. The refusal rides the endpoint's
+// existing decode-failure answer, and a body that was never read counts no login attempt.
+func TestLoginEndpointRefusesABodyOverTheCapWithoutDecodingIt(t *testing.T) {
+	fixture := newAdminFixture()
+
+	fixture.options.Stored.AdminPasswordHash = captureCredential
+
+	oversized := `{"password":"` + strings.Repeat("a", 64<<10) + `"}`
+
+	rec := fixture.serve(adminRequest{
+		body:      oversized,
+		method:    http.MethodPost,
+		path:      "/api/admin/login",
+		Forwarded: captureAddress + ":8123",
+	})
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("login status = %d, want 400: the endpoint decoded a %d-byte body whole instead of refusing it", rec.Code, len(oversized))
+	}
+
+	if got := fixture.countLogged("a login attempt from "); got != 0 {
+		t.Errorf("the log view holds %d login attempt(s) for a body the endpoint refused to decode, want none: "+
+			"a refused body is not a login attempt", got)
+	}
+
+	// A body under the cap is handled as before: the cap refuses the oversized, not the merely large.
+	underCap := `{"password":"` + strings.Repeat("a", (64<<10)-32) + `"}`
+
+	rec = fixture.serve(adminRequest{
+		body:      underCap,
+		method:    http.MethodPost,
+		path:      "/api/admin/login",
+		Forwarded: captureAddress + ":8123",
+	})
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("login status = %d, want 401: a %d-byte body under the cap is a wrong credential, not a refusal", rec.Code, len(underCap))
+	}
+}
+
 // logout
 
 // A logout is answered with the captured status when the credential is not one the server accepts, which
