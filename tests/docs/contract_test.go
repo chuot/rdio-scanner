@@ -1117,7 +1117,7 @@ func TestTheContractPublishesTheMessageListAndTheDeleteTheSectionRowsCarry(t *te
 	}
 
 	var removal struct {
-		Security  []map[string][]string `json:"security"`
+		Security  []map[string][]string      `json:"security"`
 		Responses map[string]json.RawMessage `json:"responses"`
 	}
 
