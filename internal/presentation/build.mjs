@@ -140,7 +140,7 @@ export const scannerConfig = {
     srcDir: scannerDir,
     entryPoints: [join(scannerDir, 'main.js')],
     indexHtml: join(scannerDir, 'index.html'),
-    serviceWorker: { source: join(scannerDir, 'infrastructure', 'service-worker.js'), register: 'sw.js', scope: '/' },
+    serviceWorker: { source: join(scannerDir, 'infrastructure', 'service-worker.js'), register: 'sw.js', registerFile: 'sw-register.js', scope: '/' },
     staticFiles: [join(sharedDir, 'favicon.ico'), join(scannerDir, 'manifest.webmanifest')],
     staticDirs: copiedAssets,
     outDir: scannerBundle,
@@ -154,7 +154,7 @@ export const adminConfig = {
     srcDir: adminDir,
     entryPoints: [join(adminDir, 'main.js')],
     indexHtml: join(adminDir, 'index.html'),
-    serviceWorker: { source: join(adminDir, 'infrastructure', 'service-worker.js'), register: 'sw.js', scope: '/admin/' },
+    serviceWorker: { source: join(adminDir, 'infrastructure', 'service-worker.js'), register: 'sw.js', registerFile: 'sw-register.js', scope: '/admin/' },
     staticFiles: [join(sharedDir, 'favicon.ico'), join(adminDir, 'manifest.webmanifest'), join(here, '..', '..', 'docs', 'openapi.json')],
     staticDirs: copiedAssets,
     outDir: adminBundle,
@@ -209,6 +209,7 @@ export function serviceWorkerManifest(config, names, isProduction) {
         `${scope}index.html`,
         `${scope}manifest.webmanifest`,
         `${scope}${config.serviceWorker.register}`,
+        `${scope}${config.serviceWorker.registerFile}`,
         `${scope}favicon.ico`,
         ...hashed.map((n) => scope + n),
         ...listStaticAssets(config).map((p) => scope + p),
@@ -217,17 +218,32 @@ export function serviceWorkerManifest(config, names, isProduction) {
     return 'const PRECACHE_MANIFEST = ' + JSON.stringify(precache, null, 4) + ';';
 }
 
-/** The statement the built shell carries to register its worker, or nothing when it registers none. */
+/** The statement the built shell carries to load its registration, or nothing when it registers none. */
 export function serviceWorkerRegistration(config, isProduction) {
     if (!isProduction || !config.serviceWorker) {
         return null;
     }
 
-    return `<script type="module">
-if ('serviceWorker' in navigator) {
+    // The registration is a file of its own, not inline code in the shell: the content policy
+    // the server sends admits scripts from the same origin only, and a file is what it admits.
+    return `<script type="module" src="${config.serviceWorker.registerFile}"></script>`;
+}
+
+/**
+ * The file the built shell loads the registration from, as the text it is emitted as,
+ * or nothing when the application registers no worker or the build is a development one.
+ * The file stays unhashed like the worker itself, and the precache manifest carries it
+ * beside the worker, so a page loaded offline still registers.
+ */
+export function serviceWorkerRegisterFile(config, isProduction) {
+    if (!isProduction || !config.serviceWorker) {
+        return null;
+    }
+
+    return `if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('${config.serviceWorker.register}', { scope: '${config.serviceWorker.scope}' }).catch(() => {});
 }
-</script>`;
+`;
 }
 
 /**
@@ -299,10 +315,27 @@ function listStaticAssets(config) {
     return files.sort();
 }
 
+/**
+ * Emit the registration file the built shell loads, beside the worker it registers.
+ * The registration is a file of its own so the content policy the server sends — which
+ * admits scripts from the same origin only — admits it, and the worker's precache
+ * manifest carries it, so a page loaded offline still registers.
+ */
+function processRegisterFile(config) {
+    const text = serviceWorkerRegisterFile(config, production);
+
+    if (text === null) {
+        return;
+    }
+
+    writeFileSync(join(config.outDir, config.serviceWorker.registerFile), text);
+}
+
 function postProcess(config, result) {
     const names = listOutputs(config, result.metafile);
     processIndexHtml(config, names);
     processServiceWorker(config, names);
+    processRegisterFile(config);
 }
 
 function buildOptions(config) {

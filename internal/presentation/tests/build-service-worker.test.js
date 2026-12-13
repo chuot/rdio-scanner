@@ -26,10 +26,10 @@ import { after, describe, it } from 'node:test';
 
 import * as build from '../build.mjs';
 
-// The build generates two pieces of text for an application that has a worker: the precache manifest it
-// injects into the worker source, and the registration statement the built shell carries. Both are read
-// here as text, from the config the build itself uses, so the mount each application is served from is
-// what decides the names — not a string written beside it.
+// The build generates three pieces of text for an application that has a worker: the precache manifest it
+// injects into the worker source, the registration statement the built shell carries, and the registration
+// file the shell loads. All are read here as text, from the config the build itself uses, so the mount each
+// application is served from is what decides the names — not a string written beside it.
 //
 // The manifest names the files a build emits and the asset trees it copies into the bundle, and it reads
 // the copied names out of the bundle directory. The two applications are therefore read against a bundle
@@ -125,8 +125,22 @@ describe('build.mjs — the worker each application config carries', () => {
         for (const config of configs) {
             assert.deepEqual(
                 Object.keys(workerEntry(config)).sort(),
-                ['register', 'scope', 'source'],
-                `${config.name} carries a service worker entry with more than its source, its registration name, and its scope`,
+                ['register', 'registerFile', 'scope', 'source'],
+                `${config.name} carries a service worker entry with more than its source, its registration name, its registration file, and its scope`,
+            );
+        }
+    });
+
+    it('names the file each shell loads its registration from, under the same name in both applications', () => {
+        // The registration is a file of its own, not inline code in the shell: the content policy the
+        // server sends admits scripts from the same origin only, and a same-origin file is what it
+        // admits. Both applications name it the same, because the mount each is served from is what
+        // tells the two files apart.
+        for (const config of configs) {
+            assert.equal(
+                workerEntry(config).registerFile,
+                'sw-register.js',
+                `${config.name} does not name the registration file the shell loads`,
             );
         }
     });
@@ -146,13 +160,14 @@ describe('build.mjs — the manifest the build injects into each worker', () => 
         }
     });
 
-    it('precaches the administration shell, its own manifest, its worker, its favicon, its emitted module and stylesheet, and its copied assets', () => {
+    it('precaches the administration shell, its own manifest, its worker, its registration file, its favicon, its emitted module and stylesheet, and its copied assets', () => {
         assert.deepEqual(
             precached(admin),
             [
                 '/admin/index.html',
                 '/admin/manifest.webmanifest',
                 '/admin/sw.js',
+                '/admin/sw-register.js',
                 '/admin/favicon.ico',
                 '/admin/main.AAA1111.js',
                 '/admin/main.BBB2222.css',
@@ -172,6 +187,7 @@ describe('build.mjs — the manifest the build injects into each worker', () => 
                 '/index.html',
                 '/manifest.webmanifest',
                 '/sw.js',
+                '/sw-register.js',
                 '/favicon.ico',
                 '/main.AAA1111.js',
                 '/main.BBB2222.css',
@@ -224,7 +240,21 @@ describe('build.mjs — the registration statement the built shell carries', () 
         return build.serviceWorkerRegistration(config, isProduction);
     }
 
-    it('registers the worker the shell names, at the scope the config names', () => {
+    /** The file the build emits for the shell to load, or nothing when it emits none. */
+    function registerFile(config, isProduction) {
+        assert.equal(
+            typeof build.serviceWorkerRegisterFile,
+            'function',
+            'the build generates no registration file that a test can read',
+        );
+
+        return build.serviceWorkerRegisterFile(config, isProduction);
+    }
+
+    it('loads the registration as a file of its own, not as inline code in the shell', () => {
+        // The content policy the server sends admits scripts from the same origin only, so an
+        // inline registration would be the one script a built page cannot run. The shell loads
+        // the registration as a same-origin file instead.
         const administration = registration(admin, production);
         const listener = registration(scanner, production);
 
@@ -232,21 +262,55 @@ describe('build.mjs — the registration statement the built shell carries', () 
         assert.ok(listener, 'the build generates no registration statement for the scanner');
 
         assert.ok(
+            administration.includes(`src="${workerEntry(admin).registerFile}"`),
+            `the administration shell does not load its registration file: ${administration}`,
+        );
+
+        assert.ok(
+            listener.includes(`src="${workerEntry(scanner).registerFile}"`),
+            `the scanner shell does not load its registration file: ${listener}`,
+        );
+
+        assert.ok(
+            !administration.includes('navigator.serviceWorker'),
+            `the administration shell registers inline again: ${administration}`,
+        );
+
+        assert.ok(
+            !listener.includes('navigator.serviceWorker'),
+            `the scanner shell registers inline again: ${listener}`,
+        );
+    });
+
+    it('registers the worker the shell names, at the scope the config names, in the file the build emits', () => {
+        const administration = registerFile(admin, production);
+        const listener = registerFile(scanner, production);
+
+        assert.ok(administration, 'the build emits no registration file for the administration application');
+        assert.ok(listener, 'the build emits no registration file for the scanner');
+
+        assert.ok(
             administration.includes(`navigator.serviceWorker.register('sw.js', { scope: '/admin/' })`),
-            `the administration shell registers something other than its own worker at /admin/: ${administration}`,
+            `the administration registration file registers something other than its own worker at /admin/: ${administration}`,
         );
 
         assert.ok(
             listener.includes(`navigator.serviceWorker.register('sw.js', { scope: '/' })`),
-            `the scanner shell registers something other than its own worker at /: ${listener}`,
+            `the scanner registration file registers something other than its own worker at /: ${listener}`,
         );
     });
 
-    it('writes no registration statement for an application with no worker, and none for a development build', () => {
+    it('writes no registration statement or file for an application with no worker, and none for a development build', () => {
         assert.equal(
             registration(withoutWorker, production),
             null,
             'a config with no service worker generated a registration statement anyway',
+        );
+
+        assert.equal(
+            registerFile(withoutWorker, production),
+            null,
+            'a config with no service worker generated a registration file anyway',
         );
 
         for (const config of configs) {
@@ -254,6 +318,12 @@ describe('build.mjs — the registration statement the built shell carries', () 
                 registration(config, development),
                 null,
                 `${config.name} registered a worker in a development build`,
+            );
+
+            assert.equal(
+                registerFile(config, development),
+                null,
+                `${config.name} emitted a registration file for a development build`,
             );
         }
     });
