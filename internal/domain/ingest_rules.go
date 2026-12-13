@@ -123,8 +123,8 @@ func (meta IngestMeta) HasSiteClaim() bool {
 	return meta.SiteID > 0 || meta.SiteRef > 0 || meta.SiteLabel != ""
 }
 
-// ShouldCreateSystem reports whether auto-populate should invent the system the call
-// claims. Only the server-wide option creates a system, as in the legacy server.
+// ShouldCreateSystem reports whether auto-populate should invent a system: the
+// server-wide option alone decides it.
 func ShouldCreateSystem(options Options) bool {
 	return options.AutoPopulate
 }
