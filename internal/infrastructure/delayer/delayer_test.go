@@ -240,6 +240,128 @@ func TestAStoredHoldThatCannotBeWrittenDownAgainIsReported(t *testing.T) {
 	}
 }
 
+// A hold that cannot be written down again at startup keeps its row: the startup re-arms each hold
+// before its row is taken off the waiting list, so a call the store refuses is left stored for the
+// next start to pick up, and the next start tries it again.
+func TestARestoreWhoseReArmFailsLeavesTheCallStoredForTheNextStart(t *testing.T) {
+	fixture := newDelayerFixture()
+
+	// Calls 7 and 8 were both being held back when the server last stopped, each written down
+	// under a 10 minute hold its talkgroup no longer names. The waiting list writes every hold
+	// except call 8's, which the store refuses.
+	fixture.delayed.Stored = []ports.DelayedCall{
+		{CallID: 7, Timestamp: heldAt.Add(10 * time.Minute)},
+		{CallID: 8, Timestamp: heldAt.Add(10 * time.Minute)},
+	}
+
+	fixture.calls.Stored[7] = heldCall(7, heldAt, 3)
+	fixture.calls.Stored[8] = heldCall(8, heldAt, 5)
+
+	refusing := New(Deps{
+		Delayed:   &oneRefusingDelayed{DelayedCalls: fixture.delayed, refusing: 8},
+		Calls:     fixture.calls,
+		Scheduler: fixture.scheduler,
+		Clock:     fixture.clock,
+		Logs:      fixture.logs,
+	})
+
+	if err := refusing.Restore(context.Background()); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	// The hold that could be written down again is armed for the instant its delay names now.
+	if got := fixture.scheduler.PendingCount(); got != 1 {
+		t.Fatalf("Restore armed %d holds, want the one it could write down again", got)
+	}
+
+	// Both calls are still written down: the re-armed call under the instant its delay names
+	// now, and the refused call under the row it was stored with, for the next start to pick up.
+	if got := len(fixture.delayed.Stored); got != 2 {
+		t.Fatalf("the waiting list holds %d rows after the startup, want both calls written down: %v", got, fixture.delayed.Stored)
+	}
+
+	for _, row := range fixture.delayed.Stored {
+		switch row.CallID {
+		case 7:
+			if !row.Timestamp.Equal(heldAt.Add(3 * time.Minute)) {
+				t.Errorf("call 7 is written down until %s, want the instant its 3 minute hold names now", row.Timestamp)
+			}
+		case 8:
+			if !row.Timestamp.Equal(heldAt.Add(10 * time.Minute)) {
+				t.Errorf("call 8 is written down until %s, want its row left as the store refused to rewrite it", row.Timestamp)
+			}
+		default:
+			t.Errorf("the waiting list holds a row for call %d, want only calls 7 and 8", row.CallID)
+		}
+	}
+
+	// The refusal is reported, and the hold that was written down is handed over when its time
+	// comes, leaving the refused call as the only row the next start finds.
+	reported := fixture.logs.Recorded()
+
+	if len(reported) != 1 {
+		t.Fatalf("the server wrote %d lines about the hold it could not write down again, want one: %v", len(reported), reported)
+	}
+
+	if reported[0].Message != "a held call could not be put back on hold: delayer.delay: the row will not be written" {
+		t.Errorf("the failure was written as %q, want what the delayer was trying to do and the failure's own text after it", reported[0].Message)
+	}
+
+	fixture.scheduler.RunDue(3 * time.Minute)
+
+	if got := delivered(refusing); len(got) != 1 || got[0].ID != 7 {
+		t.Errorf("the re-armed hold handed over %v, want call 7 when its 3 minutes were up", got)
+	}
+
+	if got := fixture.delayed.Stored; len(got) != 1 || got[0].CallID != 8 {
+		t.Errorf("the waiting list holds %v, want only the refused call: the next start picks it up", got)
+	}
+}
+
+// A hold whose time ran out while the server was down is handed over at once, and its written row
+// goes with the delivery; a row that will not go away is reported and left, for the next start to
+// hand the call over a second time rather than lose it.
+func TestARestoreWhoseDeliveredHoldCannotBeClearedIsReportedAndLeft(t *testing.T) {
+	fixture := newDelayerFixture()
+
+	fixture.delayed.Stored = []ports.DelayedCall{{CallID: 7, Timestamp: heldAt.Add(-1 * time.Minute)}}
+
+	fixture.calls.Stored[7] = heldCall(7, heldAt.Add(-3*time.Minute), 1)
+
+	// The same waiting list, except that the row it is asked to clear will not go away.
+	stuck := New(Deps{
+		Delayed:   &stuckDelayed{DelayedCalls: fixture.delayed},
+		Calls:     fixture.calls,
+		Scheduler: fixture.scheduler,
+		Clock:     fixture.clock,
+		Logs:      fixture.logs,
+	})
+
+	if err := stuck.Restore(context.Background()); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	ran := delivered(stuck)
+
+	if len(ran) != 1 || ran[0].ID != 7 {
+		t.Fatalf("Restore handed over %v, want call 7 whose hold ran out while the server was down", ran)
+	}
+
+	if got := fixture.delayed.Stored; len(got) != 1 || got[0].CallID != 7 {
+		t.Errorf("the waiting list holds %v, want the row left stored: the next start picks it up again", got)
+	}
+
+	reported := fixture.logs.Recorded()
+
+	if len(reported) != 1 {
+		t.Fatalf("the server wrote %d lines about the row it could not clear, want one: %v", len(reported), reported)
+	}
+
+	if reported[0].Message != "a held call could not be cleared: the row will not go away" {
+		t.Errorf("the failure was written as %q, want what the delayer was trying to do and the failure's own text after it", reported[0].Message)
+	}
+}
+
 // The calls this server was holding when it last stopped are picked up: the
 // ones whose hold ran out while the server was not running are handed over
 // at once, and the ones still holding are armed and written down again.
@@ -349,6 +471,12 @@ func TestAStoredHoldWhoseDelayHasRunOutIsDeliveredAtStartup(t *testing.T) {
 
 	if got := fixture.scheduler.PendingCount(); got != 0 {
 		t.Errorf("Restore armed %d holds, want none for a call whose hold has run out", got)
+	}
+
+	// The call's row is taken off the waiting list with the delivery, so the next start does not
+	// hand the call over a second time.
+	if got := fixture.delayed.Stored; len(got) != 0 {
+		t.Errorf("the waiting list holds %v after the startup, want the delivered call taken off it", got)
 	}
 }
 
@@ -466,6 +594,21 @@ type unwritableDelayed struct {
 
 func (unwritable *unwritableDelayed) ScheduleDelayed(ctx context.Context, callID uint64, until time.Time) error {
 	return errors.New("the row will not be written")
+}
+
+// oneRefusingDelayed is a waiting list that writes every hold except one call's, which is the
+// failure a stored hold meets when the store refuses one of the rows the startup re-arms.
+type oneRefusingDelayed struct {
+	*fakes.DelayedCalls
+	refusing uint64
+}
+
+func (one *oneRefusingDelayed) ScheduleDelayed(ctx context.Context, callID uint64, until time.Time) error {
+	if callID == one.refusing {
+		return errors.New("the row will not be written")
+	}
+
+	return one.DelayedCalls.ScheduleDelayed(ctx, callID, until)
 }
 
 // The status view counts the calls that are waiting out a hold right now,

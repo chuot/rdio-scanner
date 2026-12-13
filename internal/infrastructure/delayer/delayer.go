@@ -106,18 +106,15 @@ func (delayer *Delayer) Waiting() <-chan domain.Call {
 	return delayer.waiting
 }
 
-// Restore picks up the calls this server was holding when it last stopped: a
-// call whose hold ran out while the server was not running is handed over at
-// once, a call still holding is armed again for the instant its delay names
-// now; what was written down is cleared and the live holds are written down
-// again.
+// Restore picks up the calls this server was holding when it last stopped: a call whose hold ran
+// out while the server was not running is handed over at once, and a call still holding is armed
+// again for the instant its delay names now, its written row replaced by that instant. A row is
+// taken off the waiting list only once the startup has taken its hold over — handed the call over,
+// or written down again — so a hold that could not be written down again keeps its row for the
+// next start.
 func (delayer *Delayer) Restore(ctx context.Context) error {
 	stored, err := delayer.delayed.AllDelayed(ctx)
 	if err != nil {
-		return err
-	}
-
-	if err := delayer.delayed.ClearDelayed(ctx); err != nil {
 		return err
 	}
 
@@ -126,9 +123,13 @@ func (delayer *Delayer) Restore(ctx context.Context) error {
 	for _, row := range stored {
 		call, err := delayer.calls.GetCall(ctx, row.CallID)
 		if err != nil {
-			// A call that cannot be read back is a call that was pruned, or that was
-			// never really stored, and it is dropped without saying anything, as the
-			// legacy server drops it.
+			// A call that cannot be read back is a call that was pruned, or that was never really
+			// stored, and it is dropped without saying anything, as the legacy server drops it. A
+			// row that will not go away stays for the next start to try again.
+			if err := delayer.delayed.UnscheduleDelayed(ctx, row.CallID); err != nil {
+				delayer.logf(ctx, domain.LogLevelError, "a held call could not be cleared: %s", err.Error())
+			}
+
 			continue
 		}
 
@@ -137,13 +138,19 @@ func (delayer *Delayer) Restore(ctx context.Context) error {
 		if row.Timestamp.Before(now) {
 			delayer.deliver(call)
 
+			// The row goes with the delivery: a startup that stops between the two hands the call
+			// over a second time rather than losing it.
+			if err := delayer.delayed.UnscheduleDelayed(ctx, row.CallID); err != nil {
+				delayer.logf(ctx, domain.LogLevelError, "a held call could not be cleared: %s", err.Error())
+			}
+
 			continue
 		}
 
 		taken, err := delayer.take(ctx, call)
 		if err != nil {
-			// A hold that cannot be written down again is reported and left, as the
-			// legacy leaves it, and the failure's own text names the step that hit it.
+			// A hold that cannot be written down again is reported and left written down, for the
+			// next start to pick up, and the failure's own text names the step that hit it.
 			delayer.logf(ctx, domain.LogLevelError, "a held call could not be put back on hold: %s", err.Error())
 
 			continue
@@ -151,6 +158,10 @@ func (delayer *Delayer) Restore(ctx context.Context) error {
 
 		if !taken {
 			delayer.deliver(call)
+
+			if err := delayer.delayed.UnscheduleDelayed(ctx, row.CallID); err != nil {
+				delayer.logf(ctx, domain.LogLevelError, "a held call could not be cleared: %s", err.Error())
+			}
 		}
 	}
 

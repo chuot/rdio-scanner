@@ -1266,13 +1266,22 @@ func (delayed *DelayedCalls) AllDelayed(ctx context.Context) ([]ports.DelayedCal
 	return delayed.Stored, nil
 }
 
-// ScheduleDelayed records that a call is waiting until the given instant.
+// ScheduleDelayed records that a call is waiting until the given instant, replacing any instant
+// the call was already stored with: a call is stored waiting at most once.
 func (delayed *DelayedCalls) ScheduleDelayed(ctx context.Context, callID uint64, until time.Time) error {
 	if delayed.Err != nil {
 		return delayed.Err
 	}
 
-	delayed.Stored = append(delayed.Stored, ports.DelayedCall{CallID: callID, Timestamp: until})
+	kept := []ports.DelayedCall{}
+
+	for _, entry := range delayed.Stored {
+		if entry.CallID != callID {
+			kept = append(kept, entry)
+		}
+	}
+
+	delayed.Stored = append(kept, ports.DelayedCall{CallID: callID, Timestamp: until})
 
 	return nil
 }

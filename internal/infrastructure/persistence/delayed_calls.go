@@ -76,12 +76,32 @@ func (delayed *DelayedCalls) AllDelayed(ctx context.Context) ([]ports.DelayedCal
 }
 
 // ScheduleDelayed records that a call is waiting until the given instant, storing the instant in
-// the milliseconds the column means.
+// the milliseconds the column means. A call is stored waiting at most once: any instant the call
+// was already stored with is replaced, which is what the startup re-arm writes when a held call is
+// rewritten under the delay the configuration names now. The delete and the insert run in one
+// transaction, so the waiting list never holds both instants, or neither, for any reader.
 func (delayed *DelayedCalls) ScheduleDelayed(ctx context.Context, callID uint64, until time.Time) error {
-	query := `INSERT INTO "delayed" ("callId", "timestamp") VALUES (?, ?)`
+	deleteQuery := `DELETE FROM "delayed" WHERE "callId" = ?`
+	insertQuery := `INSERT INTO "delayed" ("callId", "timestamp") VALUES (?, ?)`
 
-	if _, err := delayed.store.exec(ctx, query, callID, millisOf(until)); err != nil {
-		return statementError("delayer", "push", err, query)
+	tx, err := delayed.store.begin(ctx)
+	if err != nil {
+		return operationError("delayer", "push", err)
+	}
+
+	if _, err := tx.exec(ctx, deleteQuery, callID); err != nil {
+		tx.rollback()
+		return statementError("delayer", "push", err, deleteQuery)
+	}
+
+	if _, err := tx.exec(ctx, insertQuery, callID, millisOf(until)); err != nil {
+		tx.rollback()
+		return statementError("delayer", "push", err, insertQuery)
+	}
+
+	if err := tx.commit(); err != nil {
+		tx.rollback()
+		return operationError("delayer", "push", err)
 	}
 
 	return nil

@@ -287,6 +287,49 @@ func TestScheduleDelayedRefusesACallThatWasNotRecorded(t *testing.T) {
 	}
 }
 
+// A call is stored waiting at most once: scheduling a call that is already waiting replaces the
+// instant it was stored with, which is what the startup re-arm writes when a held call is
+// rewritten under the delay the configuration names now.
+func TestScheduleDelayedKeepsOneWaitingRowPerCall(t *testing.T) {
+	db := openDelayedCallTestDatabase(t)
+
+	talkgroupID := seedDelayTestTalkgroup(t, db, 0, 90)
+
+	timestamp := time.UnixMilli(1893456000000)
+
+	callID := seedDelayTestCall(t, db, talkgroupID, timestamp)
+
+	repo := NewDelayedCalls(db, DialectSqlite)
+
+	first := delayTestTimestamp(timestamp, 90)
+	second := delayTestTimestamp(timestamp, 120)
+
+	if err := repo.ScheduleDelayed(context.Background(), callID, first); err != nil {
+		t.Fatalf("ScheduleDelayed: %v", err)
+	}
+
+	if err := repo.ScheduleDelayed(context.Background(), callID, second); err != nil {
+		t.Fatalf("ScheduleDelayed: %v", err)
+	}
+
+	delayed, err := repo.AllDelayed(context.Background())
+	if err != nil {
+		t.Fatalf("AllDelayed: %v", err)
+	}
+
+	if len(delayed) != 1 {
+		t.Fatalf("AllDelayed returned %d rows, want the one row a call waits with", len(delayed))
+	}
+
+	if !delayed[0].Timestamp.Equal(second) {
+		t.Errorf("Timestamp = %v, want %v: the schedule that replaced the row is the instant the call stops being held back", delayed[0].Timestamp, second)
+	}
+
+	if got := countRows(t, db, "delayed"); got != 1 {
+		t.Errorf("the delayed table stores %d rows, want 1", got)
+	}
+}
+
 // Unscheduling stops the call waiting and leaves the recording itself alone.
 func TestUnscheduleDelayedRemovesTheWaitingCallAndKeepsTheCall(t *testing.T) {
 	db := openDelayedCallTestDatabase(t)

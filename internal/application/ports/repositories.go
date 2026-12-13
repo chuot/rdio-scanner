@@ -317,7 +317,8 @@ type DelayedCallRepository interface {
 	// AllDelayed returns every call still waiting, which the server re-arms at startup.
 	AllDelayed(ctx context.Context) ([]DelayedCall, error)
 
-	// ScheduleDelayed records that a call is waiting until the given instant.
+	// ScheduleDelayed records that a call is waiting until the given instant, replacing any instant
+	// the call was already stored with: a call is stored waiting at most once.
 	ScheduleDelayed(ctx context.Context, callID uint64, until time.Time) error
 
 	// UnscheduleDelayed removes one call from the waiting list once its delay has run.
