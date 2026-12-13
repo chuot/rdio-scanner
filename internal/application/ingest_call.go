@@ -151,6 +151,10 @@ func (handler *IngestCallHandler) Handle(ctx context.Context, cmd IngestCallComm
 	call := cmd.Call.Sanitized()
 
 	if err := call.IsValid(); err != nil {
+		// The line an incomplete call gets: the recording's name and the reason it was
+		// refused, so a refusal leaves the same trace every outcome does.
+		handler.log(ctx, domain.LogLevelWarn, domain.LogSourceIngest, fmt.Sprintf("the recording %s could not be ingested: %s", call.AudioFilename, err.Error()))
+
 		return IngestCallResult{Outcome: IngestCallIncomplete}, err
 	}
 

@@ -552,6 +552,71 @@ func TestATrunkRecorderPairIsIngestedAndBothFilesGo(t *testing.T) {
 	}
 }
 
+// TestADeleteFailureIsReportedAsADeleteAndTheRemainingFilesAreStillProcessed is the pair's
+// other face: the directory cannot be written to any more, so neither file can be deleted.
+// Each failure is reported in the words of a delete, naming the file the delete failed on,
+// and the file after a failure is still tried — one that will not go does not abandon the
+// rest of the pair.
+func TestADeleteFailureIsReportedAsADeleteAndTheRemainingFilesAreStillProcessed(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+
+	sidecar := filepath.Join(directory, "call.json")
+	audio := strings.TrimSuffix(sidecar, ".json") + ".wav"
+
+	if err := os.WriteFile(audio, recording, 0o644); err != nil {
+		t.Fatalf("writing the recording: %v", err)
+	}
+
+	if err := os.WriteFile(sidecar, []byte(`{
+		"short_name": "Grand Metro",
+		"talkgroup": 1514000,
+		"talkgroup_description": "Dispatch 1",
+		"timestamp": 1791288000000
+	}`), 0o644); err != nil {
+		t.Fatalf("writing the sidecar: %v", err)
+	}
+
+	// Removing an entry takes write permission on its directory: a directory the server
+	// cannot write to is how a delete fails, and the reason the line carries is the
+	// syscall's own.
+	if err := os.Chmod(directory, 0o555); err != nil {
+		t.Fatalf("making the directory read-only: %v", err)
+	}
+
+	t.Cleanup(func() {
+		// The directory has to be writable again for the temporary tree to be removable.
+		_ = os.Chmod(directory, 0o755)
+	})
+
+	watched := watchingOver(t, directory, func(watch domain.Dirwatch) domain.Dirwatch {
+		watch.Kind = domain.DirwatchTypeTrunkRecorder
+		watch.Mask = ""
+
+		return watch
+	})
+
+	watched.calls.next(t, settleWait)
+
+	// The deletes run the moment the handover ends; give the report a moment to land.
+	time.Sleep(settleWait)
+
+	lines := watched.reportedAfterStarting()
+
+	if len(lines) != 2 {
+		t.Fatalf("the watch wrote %v to the administrator's log, want one delete failure for each file the pair left behind", lines)
+	}
+
+	if !strings.Contains(lines[0], "could not be deleted") || !strings.Contains(lines[0], sidecar) {
+		t.Errorf("the watch wrote %q, want the delete failure naming the sidecar it could not delete", lines[0])
+	}
+
+	if !strings.Contains(lines[1], "could not be deleted") || !strings.Contains(lines[1], audio) {
+		t.Errorf("the watch wrote %q, want the delete failure naming the recording it could not delete", lines[1])
+	}
+}
+
 // TestARecordingTheWatchCannotReadIsReportedToTheAdministratorLog is the only way an
 // administrator learns a watch is configured for the wrong shape of recording.
 func TestARecordingTheWatchCannotReadIsReportedToTheAdministratorLog(t *testing.T) {

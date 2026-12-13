@@ -668,6 +668,8 @@ func TestIngestCallRejectsAnIncompleteCallBeforeDoingAnything(t *testing.T) {
 
 	call := validIngestCall()
 	call.Audio = make([]byte, 44)
+	call.System = domain.System{ID: 1}
+	call.Talkgroup = domain.Talkgroup{ID: 123}
 
 	result, err := fixture.ingest(call)
 
@@ -683,8 +685,26 @@ func TestIngestCallRejectsAnIncompleteCallBeforeDoingAnything(t *testing.T) {
 		t.Error("an incomplete call must not be stored")
 	}
 
-	if len(fixture.logs.Stored) != 0 {
-		t.Error("an incomplete call is refused by the ingest boundary, not logged as an ingest decision")
+	// The refusal is reported: the recording's name and the reason it was refused. The
+	// watch hands its recordings over on the understanding that the ingest path reports
+	// what became of them, so a refusal that wrote nothing would leave a watched
+	// recording deleted with no trace at all.
+	entries := fixture.logs.Recorded()
+
+	if len(entries) != 1 {
+		t.Fatalf("the ingest path wrote %d log entries, want the one line reporting the refusal", len(entries))
+	}
+
+	if entries[0].Source != domain.LogSourceIngest {
+		t.Errorf("the refusal was filed under %q, want the ingest path", entries[0].Source)
+	}
+
+	if !strings.Contains(entries[0].Message, "test.wav") {
+		t.Errorf("the refusal %q does not name the recording it refused", entries[0].Message)
+	}
+
+	if !strings.Contains(entries[0].Message, "no audio") {
+		t.Errorf("the refusal %q does not say why the recording was refused", entries[0].Message)
 	}
 }
 

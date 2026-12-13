@@ -577,12 +577,12 @@ func (w *watch) ingest(ctx context.Context, path string) {
 	}
 
 	// The files go whether the ingest path took the call or refused it: the legacy hands the
-	// call over and deletes the recording before it knows what became of the call.
+	// call over and deletes the recording before it knows what became of the call. A delete
+	// that fails is reported in the words of a delete, naming the file it failed on, and the
+	// files after it are still tried: one that will not go does not abandon the rest.
 	for _, file := range extracted.Files {
 		if err := os.Remove(file); err != nil {
-			w.log(ctx, domain.LogLevelWarn, fmt.Sprintf("the recording %s could not be ingested: %s", path, err.Error()))
-
-			return
+			w.log(ctx, domain.LogLevelWarn, fmt.Sprintf("the recording %s could not be deleted: %s", file, err.Error()))
 		}
 	}
 }
