@@ -23,6 +23,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"rdio-scanner/internal/app"
 )
 
 // The switch in the admin webapp's MCP Server section takes effect the moment
@@ -95,7 +97,7 @@ func TestTheOffSwitchClosesAnOpenAssistantSession(t *testing.T) {
 
 	// The session was closed under the assistant: the next request finds no
 	// session to carry on.
-	ctx, cancel := context.WithTimeout(context.Background(), requestBound)
+	ctx, cancel := context.WithTimeout(context.Background(), app.RequestDeadline)
 	defer cancel()
 
 	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_systems", Arguments: map[string]any{}}); err == nil {

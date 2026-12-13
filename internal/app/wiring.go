@@ -39,7 +39,10 @@ import (
 
 const pruneInterval = time.Hour
 
-const requestDeadline = 25 * time.Second
+// RequestDeadline is the bound the composition root puts on an ordinary request. It is
+// exported because the acceptance journeys weigh their properties against it: the bound
+// they exercise is the bound the wiring tests, and no journey carries a copy of it.
+const RequestDeadline = 25 * time.Second
 
 const streamDeadline = 10 * time.Minute
 

@@ -406,7 +406,7 @@ func TestARequestWhoseWorkBlocksIsAnsweredWithAFailureByTheDeadline(t *testing.T
 
 // the request deadline is twenty-five seconds.
 func TestTheRequestDeadlineIsTwentyFiveSeconds(t *testing.T) {
-	if got, want := requestDeadline, 25*time.Second; got != want {
+	if got, want := RequestDeadline, 25*time.Second; got != want {
 		t.Errorf("request deadline = %v, want %v: inside the socket timeouts, so the answer is a readable failure", got, want)
 	}
 }
@@ -622,10 +622,10 @@ func readStreamChunks(address string) (int, error) {
 
 // the stream bound is materially larger than the request bound.
 func TestTheStreamDeadlineIsMateriallyLargerThanTheRequestDeadline(t *testing.T) {
-	if streamDeadline <= 10*requestDeadline {
+	if streamDeadline <= 10*RequestDeadline {
 		t.Fatalf("the stream bound is %v and the request bound is %v: the assistant's endpoint needs a "+
 			"bound materially larger than the administrator's, not a slightly larger one",
-			streamDeadline, requestDeadline)
+			streamDeadline, RequestDeadline)
 	}
 }
 
