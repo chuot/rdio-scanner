@@ -2167,6 +2167,69 @@ func TestIngestCallLogsACallTheDownstreamRefused(t *testing.T) {
 	}
 }
 
+// TestIngestCallKeepsThePasswordTheDownstreamAddressCarriesOutOfTheLineItLogs: an
+// administrator can save a downstream address that carries credentials, and the fan-out
+// writes one line naming that address for every call it re-posts. The line names the
+// downstream it was sent to — and never the password the address holds.
+func TestIngestCallKeepsThePasswordTheDownstreamAddressCarriesOutOfTheLineItLogs(t *testing.T) {
+	fixture := newIngestFixture()
+
+	fixture.seedKnownSystem()
+
+	fixture.downstreams.Stored = domain.Downstreams{{
+		ID:     1,
+		Apikey: "downstream-key",
+		URL:    "http://forwarder:hunter2@downstream.example",
+		Scope:  domain.AccessScope{Present: true, Wildcard: true},
+	}}
+
+	if _, err := fixture.ingest(claimedIngestCall()); err != nil {
+		t.Fatalf("ingest failed: %v", err)
+	}
+
+	if !fixture.loggedAsEventually(domain.LogSourceDownstream, "downstream.example") {
+		t.Fatalf("logs = %q, want the re-post recorded under the downstream it was sent to", fixture.logMessages())
+	}
+
+	for _, entry := range fixture.logs.Recorded() {
+		if strings.Contains(entry.Message, "hunter2") {
+			t.Errorf("logs = %q, want no line to carry the password the downstream address holds", fixture.logMessages())
+		}
+	}
+}
+
+// TestIngestCallKeepsThePasswordTheDownstreamAddressCarriesOutOfTheRefusalLine: the
+// refusal names the downstream that gave it, and never the password that downstream's
+// address holds.
+func TestIngestCallKeepsThePasswordTheDownstreamAddressCarriesOutOfTheRefusalLine(t *testing.T) {
+	fixture := newIngestFixture()
+
+	fixture.seedKnownSystem()
+
+	fixture.downstreams.Stored = domain.Downstreams{{
+		ID:     1,
+		Apikey: "downstream-key",
+		URL:    "http://forwarder:hunter2@downstream.example",
+		Scope:  domain.AccessScope{Present: true, Wildcard: true},
+	}}
+
+	fixture.forwarder.Err = errors.New("downstream.send: bad status: 500 Internal Server Error")
+
+	if _, err := fixture.ingest(claimedIngestCall()); err != nil {
+		t.Fatalf("ingest failed: %v", err)
+	}
+
+	if !fixture.loggedAsEventually(domain.LogSourceDownstream, "downstream.example") {
+		t.Fatalf("logs = %q, want the refusal recorded against the downstream that gave it", fixture.logMessages())
+	}
+
+	for _, entry := range fixture.logs.Recorded() {
+		if strings.Contains(entry.Message, "hunter2") {
+			t.Errorf("logs = %q, want no line to carry the password the downstream address holds", fixture.logMessages())
+		}
+	}
+}
+
 // A downstream list that cannot be read leaves one server log entry naming the failure's own
 // text; the call itself is still stored and delivered.
 func TestIngestCallReportsDownstreamsItCouldNotRead(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strings"
 )
 
 // Downstream is another Rdio Scanner server this one re-posts its calls to, and the
@@ -115,6 +116,46 @@ func (downstream Downstream) Validate() error {
 	}
 
 	return nil
+}
+
+// RedactedAddress returns the address as the server may write it down: the password it
+// carries is masked, and the rest of it — the scheme, the user, the host, the path —
+// survives, so a log line can name the address a call was posted to without naming the
+// credential posted with it. An address the parser cannot read is masked by hand, since
+// the parser's own redaction needs the address it refused.
+func RedactedAddress(address string) string {
+	if parsed, err := url.Parse(address); err == nil {
+		return parsed.Redacted()
+	}
+
+	prefix := ""
+	rest := address
+
+	if i := strings.Index(address, "://"); i >= 0 {
+		prefix = address[:i+3]
+		rest = address[i+3:]
+	}
+
+	authority := rest
+	suffix := ""
+
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		authority = rest[:i]
+		suffix = rest[i:]
+	}
+
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return address
+	}
+
+	// A userinfo section with no colon carries a user and no password: nothing to hide.
+	colon := strings.Index(authority[:at], ":")
+	if colon < 0 {
+		return address
+	}
+
+	return prefix + authority[:colon+1] + "xxxxx" + authority[at:] + suffix
 }
 
 // ApplyList replaces the whole list with an administrator payload.

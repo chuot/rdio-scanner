@@ -16,6 +16,7 @@
 package domain
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -145,5 +146,36 @@ func TestDownstreamsValidateRefusesANonHttpAddress(t *testing.T) {
 		if err := stored.Validate(); err != nil {
 			t.Errorf("Validate = %v for the downstream address %q, want it accepted", err, url)
 		}
+	}
+}
+
+// TestRedactedAddressMasksThePasswordAndKeepsTheRest: an address the administrator
+// saved can carry credentials, and the server writes addresses down in its log lines.
+// The password never goes into a line; the rest of the address — what the line needs to
+// name the server — survives. An address the parser cannot read is masked by hand, since
+// the parser's own redaction needs the address it refused.
+func TestRedactedAddressMasksThePasswordAndKeepsTheRest(t *testing.T) {
+	redacted := RedactedAddress("http://forwarder:hunter2@downstream.example")
+
+	if strings.Contains(redacted, "hunter2") {
+		t.Errorf("RedactedAddress = %q, want the password masked", redacted)
+	}
+
+	if !strings.Contains(redacted, "downstream.example") {
+		t.Errorf("RedactedAddress = %q, want the host the line names to survive", redacted)
+	}
+
+	redacted = RedactedAddress("http://forwarder:hunter2@ho st")
+
+	if strings.Contains(redacted, "hunter2") {
+		t.Errorf("RedactedAddress = %q, want the password of an address the parser cannot read masked too", redacted)
+	}
+
+	if !strings.Contains(redacted, "ho st") {
+		t.Errorf("RedactedAddress = %q, want the address the line names to survive", redacted)
+	}
+
+	if kept := RedactedAddress("http://downstream.example"); kept != "http://downstream.example" {
+		t.Errorf("RedactedAddress = %q, want an address that carries no password kept as it was typed", kept)
 	}
 }

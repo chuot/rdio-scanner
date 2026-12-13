@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -78,13 +79,21 @@ func (forwarder *Forwarder) Forward(ctx context.Context, target ports.Downstream
 	// upload path is appended to whatever path the address already has.
 	endpoint, err := url.Parse(target.URL)
 	if err != nil {
-		return operationError(err)
+		// The parser's own error carries the address exactly as it was typed,
+		// password and all: the report names the address with the password
+		// masked, and the parser's reason for refusing it after.
+		var parseErr *url.Error
+		if errors.As(err, &parseErr) {
+			return operationError(fmt.Errorf("the downstream address %s is not an address: %s", domain.RedactedAddress(target.URL), parseErr.Err.Error()))
+		}
+
+		return operationError(fmt.Errorf("the downstream address %s is not an address", domain.RedactedAddress(target.URL)))
 	}
 
 	// The scheme is re-checked here, and an address is posted to only over
 	// http or https.
 	if endpoint.Scheme != "http" && endpoint.Scheme != "https" {
-		return operationError(fmt.Errorf("the downstream address %s must be an http or https address", target.URL))
+		return operationError(fmt.Errorf("the downstream address %s must be an http or https address", domain.RedactedAddress(target.URL)))
 	}
 
 	endpoint.Path = path.Join(endpoint.Path, uploadPath)

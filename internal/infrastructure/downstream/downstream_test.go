@@ -391,6 +391,36 @@ func TestForwardReportsAConfiguredAddressThatIsNotAnAddressAsAFailure(t *testing
 	}
 }
 
+// TestForwardReportsAnAddressThatCannotBeReadWithoutThePasswordItCarries: an address
+// the parser refuses is reported with the parser's own reason, and the report names the
+// address without the password it holds — the error text ends up in the log line, and
+// the log line never names the credential.
+func TestForwardReportsAnAddressThatCannotBeReadWithoutThePasswordItCarries(t *testing.T) {
+	groups, tags := configuredGroupsAndTags()
+	forwarder := NewForwarder(groups, tags)
+
+	err := forwarder.Forward(context.Background(), ports.DownstreamTarget{
+		URL:    "http://forwarder:hunter2@ho st",
+		Apikey: "downstream-key",
+	}, callForForwarding())
+
+	if err == nil {
+		t.Fatal("Forward = nil for an address that cannot be parsed, want it refused")
+	}
+
+	if !strings.Contains(err.Error(), "downstream.send:") {
+		t.Errorf("error = %v, want it to name the operation", err)
+	}
+
+	if !strings.Contains(err.Error(), "ho st") {
+		t.Errorf("error = %v, want it to name the address it could not read", err)
+	}
+
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error = %v, want the address named without the password it carries", err)
+	}
+}
+
 // TestForwardNamesTheTalkgroupsGroupsByLabelAndSkipsAGroupThatIsGone:
 // the receiving server has no idea what group 2 is, so the sender
 // resolves it, and a group the configuration no longer has is left out
@@ -741,6 +771,36 @@ func TestForwardRefusesAnAddressThatIsNotAnHttpAddress(t *testing.T) {
 
 	if requests != 0 {
 		t.Errorf("the server was handed %d requests, want none: a refused address is never posted to", requests)
+	}
+}
+
+// TestForwardRefusesAForeignSchemeAddressWithoutThePasswordItCarries: the refusal of
+// a foreign scheme names the address, and the address is written down without the
+// password it carries — the error text ends up in the log line, and the log line never
+// names the credential.
+func TestForwardRefusesAForeignSchemeAddressWithoutThePasswordItCarries(t *testing.T) {
+	groups, tags := configuredGroupsAndTags()
+	forwarder := NewForwarder(groups, tags)
+
+	err := forwarder.Forward(context.Background(), ports.DownstreamTarget{
+		URL:    "ftp://forwarder:hunter2@downstream.example",
+		Apikey: "downstream-key",
+	}, callForForwarding())
+
+	if err == nil {
+		t.Fatal("Forward = nil for an ftp:// address, want it refused")
+	}
+
+	if !strings.Contains(err.Error(), "downstream.send:") {
+		t.Errorf("error = %v, want it to name the operation", err)
+	}
+
+	if !strings.Contains(err.Error(), "downstream.example") {
+		t.Errorf("error = %v, want it to name the address it refused", err)
+	}
+
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error = %v, want the address named without the password it carries", err)
 	}
 }
 

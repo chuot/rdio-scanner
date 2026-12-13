@@ -573,10 +573,11 @@ func (handler *IngestCallHandler) forwardCall(ctx context.Context, call domain.C
 
 // downstreamLine is the line for every downstream the server posts a call to, whether
 // that server took it or refused it: this line names the receiving server, and the
-// neighbouring ingest line already names the recording.
+// neighbouring ingest line already names the recording. The address is written with the
+// password it may carry masked, so the line never names the credential posted with it.
 func downstreamLine(call domain.Call, url string, outcome string) string {
 	return fmt.Sprintf("call from system %d talkgroup %d sent to %s: %s",
-		call.System.SystemRef, call.Talkgroup.TalkgroupRef, url, outcome)
+		call.System.SystemRef, call.Talkgroup.TalkgroupRef, domain.RedactedAddress(url), outcome)
 }
 
 // convertAudio converts the call's audio and replaces it with the converted file; when
