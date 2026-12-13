@@ -16,6 +16,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -95,7 +96,10 @@ func (downstreams Downstreams) Validate() error {
 	return nil
 }
 
-// Validate reports the first reason this downstream's address cannot be posted to.
+// Validate reports the first reason this downstream's address cannot be posted to. The
+// refusals name the address the way the server may write it down — the password masked —
+// since the error text can travel into a log line, and the log line never names the
+// credential.
 func (downstream Downstream) Validate() error {
 	if len(downstream.URL) == 0 {
 		return nil
@@ -103,16 +107,24 @@ func (downstream Downstream) Validate() error {
 
 	parsed, err := url.Parse(downstream.URL)
 	if err != nil {
-		return fmt.Errorf("the downstream address %s is not an address: %s", downstream.URL, err.Error())
+		// The parser's own error carries the address exactly as it was typed,
+		// password and all: the report names the address with the password
+		// masked, and the parser's reason for refusing it after.
+		var parseErr *url.Error
+		if errors.As(err, &parseErr) {
+			return fmt.Errorf("the downstream address %s is not an address: %s", RedactedAddress(downstream.URL), parseErr.Err.Error())
+		}
+
+		return fmt.Errorf("the downstream address %s is not an address", RedactedAddress(downstream.URL))
 	}
 
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return fmt.Errorf("the downstream address %s must be an http or https address", downstream.URL)
+		return fmt.Errorf("the downstream address %s must be an http or https address", RedactedAddress(downstream.URL))
 	}
 
 	// An http address with no host names no server: there is nothing to post to.
 	if parsed.Host == "" {
-		return fmt.Errorf("the downstream address %s must name a server to post to", downstream.URL)
+		return fmt.Errorf("the downstream address %s must name a server to post to", RedactedAddress(downstream.URL))
 	}
 
 	return nil

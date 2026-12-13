@@ -149,6 +149,38 @@ func TestDownstreamsValidateRefusesANonHttpAddress(t *testing.T) {
 	}
 }
 
+// TestDownstreamValidateRefusalsCarryNoPassword: an administrator can type an address
+// that carries a password, and a refusal travels back as an error — error text ends up
+// in a log line, and the log line never names the credential. Each refusal names the
+// address without the password it carries, and the refusal of an address the parser
+// cannot read carries the parser's own reason, not the parser's full text that repeats
+// the raw address.
+func TestDownstreamValidateRefusalsCarryNoPassword(t *testing.T) {
+	for _, refusal := range []struct {
+		url    string
+		wanted string
+	}{
+		{"http://forwarder:hunter2@ho st", "ho st"},
+		{"ftp://forwarder:hunter2@downstream.example", "downstream.example"},
+		{"http://forwarder:hunter2@", "the downstream address"},
+	} {
+		err := Downstream{ID: 1, URL: refusal.url}.Validate()
+
+		if err == nil {
+			t.Errorf("Validate = nil for the downstream address %q, want it refused", refusal.url)
+			continue
+		}
+
+		if strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("error = %v, want the address named without the password it carries", err)
+		}
+
+		if !strings.Contains(err.Error(), refusal.wanted) {
+			t.Errorf("error = %v, want it to name %q", err, refusal.wanted)
+		}
+	}
+}
+
 // TestRedactedAddressMasksThePasswordAndKeepsTheRest: an address the administrator
 // saved can carry credentials, and the server writes addresses down in its log lines.
 // The password never goes into a line; the rest of the address — what the line needs to
