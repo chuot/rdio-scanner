@@ -19,12 +19,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"rdio-scanner/internal/app"
 )
@@ -738,5 +741,90 @@ func TestTheCommandModeCreatesTheConfigurationFileForItsOwnerOnly(t *testing.T) 
 
 	if mode := info.Mode().Perm(); mode != 0600 {
 		t.Errorf("config-get created %s with mode %o, want 0600: the file holds the signing secret and the database password", named+".json", mode)
+	}
+}
+
+// The command mode ends a request the server never answers: against a server
+// that accepts the connection, reads what the client sends, and never answers,
+// the mode's bound cuts the request and the mode ends with the failure, the
+// operator told of it. The bound the test sets is the mechanism under test,
+// not the production number — the wiring test that follows pins the number
+// the mode runs with in the field.
+func TestTheCommandModeCutsARequestTheServerNeverAnswers(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("stand up the listener that answers nothing: %v", err)
+	}
+
+	defer listener.Close()
+
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+
+			go func() {
+				defer conn.Close()
+
+				buf := make([]byte, 4096)
+
+				for {
+					if _, err := conn.Read(buf); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+
+	config := &Config{
+		Command: commandLogin,
+		CommandArgs: []string{
+			commandLogin,
+			commandArgURL, "http://" + listener.Addr().String(),
+			commandArgPassword, "rdio-scanner",
+		},
+	}
+
+	config.BaseDir = t.TempDir()
+
+	out := &bytes.Buffer{}
+
+	cmd := newCommand(config, "", func(string) string { return "" }, out)
+	cmd.requestTimeout = 500 * time.Millisecond
+
+	done := make(chan int, 1)
+
+	go func() {
+		done <- cmd.do(commandLogin)
+	}()
+
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Errorf("the mode ended with %d against a server that never answered, want the code of a failure: %s", code, out.String())
+		}
+
+		if text := out.String(); !strings.Contains(text, "timeout") && !strings.Contains(text, "deadline") {
+			t.Errorf("the mode says nothing of the cut request:\n%s", text)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the mode held a server that accepted and never answered: no bound cut the request")
+	}
+}
+
+// The mode built for the field carries the production request bound: the
+// bound the command runs with is the one it was built with, not a scaled
+// stand-in a test left behind.
+func TestTheCommandModeCarriesTheProductionRequestBound(t *testing.T) {
+	config := &Config{}
+	config.BaseDir = t.TempDir()
+
+	cmd := newCommand(config, "", func(string) string { return "" }, io.Discard)
+
+	if cmd.requestTimeout != commandRequestTimeout {
+		t.Errorf("the mode carries a %v request bound, want the production bound %v", cmd.requestTimeout, commandRequestTimeout)
 	}
 }

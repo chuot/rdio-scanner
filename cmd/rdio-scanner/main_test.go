@@ -298,7 +298,7 @@ func TestVacuumModeCompactsTheDeploymentAndStops(t *testing.T) {
 		t.Fatalf("the output does not carry the report line:\n%s", text)
 	}
 
-	if _, err := fmt.Sscanf(reportLine, "vacuumed: %d free pages, %d free pages, %d bytes reclaimed", &before, &after, &reclaimed); err != nil {
+	if _, err := fmt.Sscanf(reportLine, "vacuumed: %d free pages before, %d free pages after, %d bytes reclaimed", &before, &after, &reclaimed); err != nil {
 		t.Fatalf("the report line does not match the report format (%v):\n%s", err, text)
 	}
 
@@ -336,6 +336,83 @@ func TestVacuumModeCompactsTheDeploymentAndStops(t *testing.T) {
 
 	if freelist != 0 {
 		t.Errorf("the file still carries %d free pages after the task, want them reclaimed", freelist)
+	}
+}
+
+// The vacuum report labels its two page counts distinctly: each count is
+// marked with the side of the compaction it was measured on, so the line
+// cannot be read two ways. The labels ride the counts they mark — the count
+// labelled before is the file's freelist ahead of the compaction, and the
+// count labelled after is its freelist once the pages are reclaimed.
+func TestTheVacuumReportMarksWhichCountIsBeforeAndWhichIsAfter(t *testing.T) {
+	base := t.TempDir()
+
+	// a server run migrates the deployment, then a direct connection seeds the
+	// probe table and deletes half of its rows, so the file carries a freelist
+	// the report marks: a non-zero count before the compaction and none after
+	srv, err := app.New(testConfigIn(base))
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+
+	if err := srv.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	db := openTestDatabase(t, base)
+
+	if _, err := db.Exec(`CREATE TABLE vacuum_probe (id INTEGER PRIMARY KEY, body TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+
+	for i := range 500 {
+		if _, err := db.Exec(`INSERT INTO vacuum_probe (body) VALUES (?)`, strings.Repeat("x", 200)); err != nil {
+			t.Fatalf("insert row %d: %v", i, err)
+		}
+	}
+
+	if _, err := db.Exec(`DELETE FROM vacuum_probe WHERE id % 2 = 0`); err != nil {
+		t.Fatalf("delete every other row: %v", err)
+	}
+
+	out := &bytes.Buffer{}
+
+	code := run([]string{"-base_dir", base, "-vacuum"}, out, noBundlesUnbuilt)
+	if code != 0 {
+		t.Fatalf("the vacuum mode exited %d, want 0: %s", code, out.String())
+	}
+
+	text := out.String()
+
+	reportLine := ""
+
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "vacuumed:") {
+			reportLine = line
+			break
+		}
+	}
+
+	if reportLine == "" {
+		t.Fatalf("the output does not carry the report line:\n%s", text)
+	}
+
+	var before, after, reclaimed int
+
+	if _, err := fmt.Sscanf(reportLine, "vacuumed: %d free pages before, %d free pages after, %d bytes reclaimed", &before, &after, &reclaimed); err != nil {
+		t.Fatalf("the report line does not mark which count is before and which is after (%v):\n%s", err, text)
+	}
+
+	if before == 0 {
+		t.Errorf("the report marks 0 free pages before the compaction, want the deleted rows' pages on record:\n%s", text)
+	}
+
+	if after != 0 {
+		t.Errorf("the report marks %d free pages after the compaction, want them all reclaimed:\n%s", after, text)
+	}
+
+	if reclaimed <= 0 {
+		t.Errorf("the report says %d bytes reclaimed, want a positive figure for the pages taken back:\n%s", reclaimed, text)
 	}
 }
 
@@ -850,7 +927,7 @@ func TestMaintenanceRunClearsTheDamageThenCompactsTheFile(t *testing.T) {
 		t.Fatalf("the run's report does not carry the compaction line:\n%s", text)
 	}
 
-	if _, err := fmt.Sscanf(reportLine, "vacuumed: %d free pages, %d free pages, %d bytes reclaimed", &before, &after, &reclaimed); err != nil {
+	if _, err := fmt.Sscanf(reportLine, "vacuumed: %d free pages before, %d free pages after, %d bytes reclaimed", &before, &after, &reclaimed); err != nil {
 		t.Fatalf("the compaction line does not match the report format (%v):\n%s", err, text)
 	}
 

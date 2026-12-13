@@ -65,6 +65,13 @@ const (
 	// commandDefaultURL is the server used when the
 	// operator names none, on the default listen port.
 	commandDefaultURL = "http://localhost:3000/"
+
+	// commandRequestTimeout bounds how long one request of the mode waits on the
+	// server. It matches the server's own per-request bound, so the mode gives up
+	// at the point the server itself stops answering: a shorter bound would cut
+	// requests the server still works on, and a longer one would leave the
+	// operator waiting past the server's own end.
+	commandRequestTimeout = 30 * time.Second
 )
 
 // commandNoSession is this mode's own refusal, raised
@@ -96,6 +103,10 @@ type command struct {
 
 	args   []string
 	stdout io.Writer
+
+	// requestTimeout bounds how long one request of the mode waits on the
+	// server. The production value is commandRequestTimeout; tests scale it.
+	requestTimeout time.Duration
 }
 
 // runCommand is the -cmd mode: it drives a server that is already
@@ -128,8 +139,9 @@ func newCommand(config *Config, exePath string, getenv func(string) string, stdo
 		password: password,
 		url:      commandDefaultURL,
 
-		args:   config.CommandArgs,
-		stdout: stdout,
+		args:           config.CommandArgs,
+		requestTimeout: commandRequestTimeout,
+		stdout:         stdout,
 	}
 }
 
@@ -586,7 +598,11 @@ func (cmd *command) submit(method, path string, body []byte, auth bool) (*http.R
 		request.Header.Add("Content-Type", "application/json")
 	}
 
-	res, err := http.DefaultClient.Do(request)
+	// the request carries the mode's own bound, so a server that accepts the
+	// connection and never answers ends the mode instead of holding it
+	client := &http.Client{Timeout: cmd.requestTimeout}
+
+	res, err := client.Do(request)
 	if err != nil {
 		// submit hands the failure to the caller for reporting.
 		return nil, err

@@ -256,7 +256,7 @@ func maintenanceRun(config *Config, stdout io.Writer) int {
 
 	reclaimed := (summary.Before.FreelistCount - summary.After.FreelistCount) * summary.Before.PageSize
 
-	fmt.Fprintf(stdout, "vacuumed: %d free pages, %d free pages, %d bytes reclaimed\n",
+	fmt.Fprintf(stdout, "vacuumed: %d free pages before, %d free pages after, %d bytes reclaimed\n",
 		summary.Before.FreelistCount, summary.After.FreelistCount, reclaimed)
 
 	return 0
