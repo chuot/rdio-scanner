@@ -908,8 +908,10 @@ func TestExtractTrunkRecorderReportsASidecarItCannotRead(t *testing.T) {
 	}
 }
 
-// TestExtractTrunkRecorderRecordsTheCallAtTheMomentTheSidecarWasRead:// a preserved quirk. The sidecar's recorded instant is read and then// replaced with the moment the file was read, by a legacy debug line// carried since the field was written, so a call that does not also// name `timestamp` is recorded as one that happened just now.
-func TestExtractTrunkRecorderRecordsTheCallAtTheMomentTheSidecarWasRead(t *testing.T) {
+// TestExtractTrunkRecorderRecordsTheCallAtTheInstantTheSidecarNames pins the instant the
+// sidecar records: a call that names `start_time` and no `timestamp` is recorded at the
+// sidecar's own instant, the way 6.6.3 recorded it.
+func TestExtractTrunkRecorderRecordsTheCallAtTheInstantTheSidecarNames(t *testing.T) {
 	watch := domain.NewDirwatch()
 	watch.Kind = domain.DirwatchTypeTrunkRecorder
 
@@ -934,13 +936,14 @@ func TestExtractTrunkRecorderRecordsTheCallAtTheMomentTheSidecarWasRead(t *testi
 		t.Fatalf("Extract: %v", err)
 	}
 
-	if !extracted.Call.Timestamp.Equal(recordedAt) {
-		t.Errorf("the call timestamp is %v, want %v: the recorded instant the sidecar names, replaced with the moment it was read",
-			extracted.Call.Timestamp, recordedAt)
+	if !extracted.Call.Timestamp.Equal(time.Unix(1791288000, 0)) {
+		t.Errorf("the call timestamp is %v, want the instant the sidecar's start_time names", extracted.Call.Timestamp)
 	}
 }
 
-// TestExtractTrunkRecorderKeepsTheInstantWhenTheSidecarNamesTimestamp// pins the field that saves a trunk-recorder call from the debug line// above: `timestamp` is read later in the same pass and wins.
+// TestExtractTrunkRecorderKeepsTheInstantWhenTheSidecarNamesTimestamp pins which of the two
+// instants the sidecar can name wins: `timestamp` is read later in the same pass, and the
+// millisecond it names stands over the `start_time` beside it.
 func TestExtractTrunkRecorderKeepsTheInstantWhenTheSidecarNamesTimestamp(t *testing.T) {
 	watch := domain.NewDirwatch()
 	watch.Kind = domain.DirwatchTypeTrunkRecorder

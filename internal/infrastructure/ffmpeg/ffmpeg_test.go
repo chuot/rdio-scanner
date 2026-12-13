@@ -512,7 +512,7 @@ func TestTheConverterReportsWhyTheProgramRefusedTheRecording(t *testing.T) {
 }
 
 // TestTheDateTagOfACallStampedByTheClockNamesOnlyTheInstant: the directory watch
-// stamps a sidecar that names `start_time` with the moment it read the file, and
+// stamps a call its mask names no instant for with the moment it read the file, and
 // that moment carries a reading of the server's own monotonic clock. The tag
 // written into the stored recording names when the call happened, and nothing of
 // the server that wrote it: the recording outlives the process by years.

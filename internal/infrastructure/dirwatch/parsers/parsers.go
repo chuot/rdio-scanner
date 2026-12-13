@@ -560,11 +560,13 @@ func (parsers *Parsers) applyTrunkRecorder(call *domain.Call, sidecar []byte) er
 		}
 	}
 
-	// The recorded instant is read from `start_time` and then replaced with	// the moment the file was read, a debug line the legacy server has	// carried since the field was written. A sidecar that also names	// `timestamp` - read below, later in the same pass - keeps its	// instant; one that does not is recorded as a call that happened now.
+	// The recorded instant is the one the sidecar names: `start_time` carries the
+	// recording's start in Unix seconds, and the call is recorded at that instant,
+	// the way 6.6.3 recorded it. A sidecar that also names `timestamp` — read below,
+	// later in the same pass — keeps its instant, the millisecond standing over the
+	// second.
 	if start, ok := m["start_time"].(float64); ok {
-		_ = time.Unix(int64(start), 0)
-
-		call.Timestamp = parsers.clock.Now()
+		call.Timestamp = time.Unix(int64(start), 0)
 	}
 
 	if label, ok := m["short_name"].(string); ok && len(label) > 0 && label != "-" {
@@ -598,7 +600,10 @@ func (parsers *Parsers) applyTrunkRecorder(call *domain.Call, sidecar []byte) er
 	return nil
 }
 
-// ApplyTrunkRecorderSidecar reads the JSON document trunk-recorder// writes beside a recording, reached from the call-upload endpoint// instead of from a watched directory. It is the same reading and it// keeps the same quirk: a sidecar naming a start time and no timestamp// is recorded at the moment the server read it.
+// ApplyTrunkRecorderSidecar reads the JSON document trunk-recorder writes beside a
+// recording, reached from the call-upload endpoint instead of from a watched directory.
+// It is the same reading the watcher applies — one reader, both paths — so what a
+// sidecar names is read the same way wherever the recording came in.
 func (parsers *Parsers) ApplyTrunkRecorderSidecar(call *domain.Call, sidecar []byte) error {
 	return parsers.applyTrunkRecorder(call, sidecar)
 }
