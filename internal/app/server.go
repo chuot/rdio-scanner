@@ -1174,9 +1174,9 @@ func (s *Server) announce(addresses addresses) {
 // announceTLS states the https half of the listening announcement, which the legacy
 // server states from the goroutine that serves it.
 func (s *Server) announceTLS(addresses addresses) {
-	base := fmt.Sprintf("https://%s:%s", addresses.hostname, addresses.sslPort)
+	base := fmt.Sprintf("https://%s", net.JoinHostPort(addresses.hostname, addresses.sslPort))
 	if addresses.sslPort == "443" {
-		base = fmt.Sprintf("https://%s", addresses.hostname)
+		base = fmt.Sprintf("https://%s", announceHost(addresses.hostname))
 	}
 
 	s.console.printf("main interface at %s", base)
@@ -1187,10 +1187,21 @@ func (s *Server) announceTLS(addresses addresses) {
 // port a browser assumes is not given the port.
 func httpInterface(hostname, port string) string {
 	if port == "80" {
-		return fmt.Sprintf("http://%s", hostname)
+		return fmt.Sprintf("http://%s", announceHost(hostname))
 	}
 
-	return fmt.Sprintf("http://%s:%s", hostname, port)
+	return fmt.Sprintf("http://%s", net.JoinHostPort(hostname, port))
+}
+
+// announceHost names a host the way a URL names one: a host carrying colons — an
+// IPv6 literal — is bracketed, so the announced address is an address a browser can
+// open; a host without colons is left byte for byte as it was.
+func announceHost(hostname string) string {
+	if strings.Contains(hostname, ":") {
+		return "[" + hostname + "]"
+	}
+
+	return hostname
 }
 
 func (s *Server) tlsConfigured() bool {

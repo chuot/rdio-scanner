@@ -823,6 +823,65 @@ func TestServerAnnouncesAnAddressOnTheDefaultPortWithoutThePort(t *testing.T) {
 	}
 }
 
+// An IPv6-literal hostname — the shape a machine's hostname can take — is announced
+// the way a URL names a host: bracketed, so the announced address is an address a
+// browser can open. The test covers both the ports a browser assumes and the ones it
+// does not, because the four lines are written by two functions and each has its own
+// port-free branch.
+func TestServerAnnouncesAnIPv6HostnameBracketed(t *testing.T) {
+	for _, testCase := range []struct {
+		name      string
+		listen    string
+		sslListen string
+		want      []string
+	}{
+		{
+			name:      "the ports a browser does not assume",
+			listen:    ":3000",
+			sslListen: ":3000",
+			want: []string{
+				"main interface at http://[::1]:3000",
+				"admin interface at http://[::1]:3000/admin",
+				"main interface at https://[::1]:3000",
+				"admin interface at https://[::1]:3000/admin",
+			},
+		},
+		{
+			name:      "the ports a browser assumes",
+			listen:    ":80",
+			sslListen: ":443",
+			want: []string{
+				"main interface at http://[::1]\n",
+				"admin interface at http://[::1]/admin",
+				"main interface at https://[::1]",
+				"admin interface at https://[::1]/admin",
+			},
+		},
+	} {
+		console := &bytes.Buffer{}
+
+		config := testConfigIn(t.TempDir(), console)
+		config.Listen = testCase.listen
+		config.SslListen = testCase.sslListen
+
+		srv, err := New(config)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+
+		srv.announce(serverAddresses(srv.config, "::1"))
+		srv.announceTLS(serverAddresses(srv.config, "::1"))
+
+		written := console.String()
+
+		for _, line := range testCase.want {
+			if !strings.Contains(written, line) {
+				t.Errorf("%s: the server did not announce %q, wrote:\n%s", testCase.name, line, written)
+			}
+		}
+	}
+}
+
 // the header is a full URL: the test resolves it against the request's
 // host and follows it, so the check is the bytes arriving after the hop
 func TestServerAnnouncesTheBaseFolderItWasGiven(t *testing.T) {
