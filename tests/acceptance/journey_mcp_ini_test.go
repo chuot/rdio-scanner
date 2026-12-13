@@ -119,8 +119,6 @@ func aServerOverAnIni(t *testing.T, exe, ini string) string {
 
 	_, _, _, addr := startServerBinary(t, exe, base, aFreeTCPPort(t))
 
-	waitForServerAnswer(t, addr)
-
 	return "http://" + addr
 }
 
