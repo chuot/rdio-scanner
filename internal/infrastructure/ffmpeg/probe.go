@@ -24,10 +24,12 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strings"
 	"sync"
 	"time"
 
 	"rdio-scanner/internal/application/ports"
+	"rdio-scanner/internal/domain"
 )
 
 // Prober measures how long recordings last by running ffprobe. It is the
@@ -121,7 +123,28 @@ func (prober *Prober) Probe(ctx context.Context, in ports.AudioFile) (time.Durat
 
 	out, err := command.Output()
 	if err != nil {
-		return 0, fmt.Errorf("ffprobe: %w", err)
+		// The reason the probe program wrote is the reason to report: the prober
+		// runs it with -v error, so its standard error carries exactly the refusal
+		// and nothing else. The report is spent the way the converter's is — the
+		// tail of what the program said, 512 bytes, sanitized to one quiet line —
+		// and a program that could not be run at all writes nothing, so the error
+		// the run itself gave stands in for what it would have said.
+		report := ""
+
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			report = string(exitErr.Stderr)
+		}
+
+		if strings.TrimSpace(report) == "" {
+			report = err.Error()
+		}
+
+		if len(report) > 512 {
+			report = report[len(report)-512:]
+		}
+
+		return 0, fmt.Errorf("ffprobe: %s", strings.TrimSpace(domain.SanitizeText(report, 0)))
 	}
 
 	var probed probedRecordingFormat

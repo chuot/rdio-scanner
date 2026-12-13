@@ -16,9 +16,13 @@
 package ffmpeg
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"rdio-scanner/internal/application/ports"
 )
 
 // The status view reports whether this deployment measures the length of a
@@ -32,6 +36,45 @@ func TestTheProberReportsWhetherItsProgramRanItsProbe(t *testing.T) {
 
 	if available := missing.Available(); available {
 		t.Error("Available() = true for a program that is not there, want false: no audio length will be measured")
+	}
+}
+
+// TestTheProberReportsWhyTheProgramRefusedTheRecording: the reason a recording was
+// refused is what an administrator reads in order to fix the recording that could
+// not be measured. The probe program states its reason on its standard error, and
+// the prober runs it with -v error, so the reason is all the program says; the
+// report carries it instead of only the exit the run gave. The report is spent the
+// way the converter's is: the tail of what the program said, 512 bytes, one quiet
+// line.
+func TestTheProberReportsWhyTheProgramRefusedTheRecording(t *testing.T) {
+	prober := NewProberAt(aProberProgramThatRefusesTheRecording(t), t.TempDir())
+
+	_, err := prober.Probe(context.Background(), ports.AudioFile{
+		Filename: "call.wav",
+		Mime:     "audio/wav",
+		Data:     []byte("this is not a recording, it is a sentence about a recording"),
+	})
+	if err == nil {
+		t.Fatal("a probe program that refused the recording reported no failure")
+	}
+
+	message := err.Error()
+
+	if !strings.Contains(message, "Invalid data found when processing input") {
+		t.Errorf("the probe report = %q, want the refusal the program gave for refusing the recording", message)
+	}
+
+	if strings.Contains(message, "the first thing the program said") {
+		t.Errorf("the probe report = %q, want the head of what the program said left out: the budget is spent on the tail", message)
+	}
+
+	if strings.ContainsAny(message, "\n\r\t\x1b") {
+		t.Errorf("the probe report = %q, want no newlines, tabs, or escapes: it is one log line", message)
+	}
+
+	if len(message) > len("ffprobe: ")+512 {
+		t.Errorf("the probe report = %d bytes, want at most 512 after the prefix: %q",
+			len(message), message[:min(len(message), 80)])
 	}
 }
 
@@ -50,6 +93,45 @@ func aProberProgramIsGiven(t *testing.T) string {
 		"  fi\n" +
 		"done\n" +
 		"exit 0\n"
+
+	if err := os.WriteFile(path, []byte(script), 0755); err != nil {
+		t.Fatalf("the test cannot write the program it was given: %v", err)
+	}
+
+	return path
+}
+
+// aProberProgramThatRefusesTheRecording writes a program that answers the version
+// probe and then refuses every recording it is handed the way ffprobe does: a
+// transcript on its standard error and a failure exit. The transcript is longer
+// than the report's budget and carries the refusal at its end, the way a real
+// program states its reason after whatever came before; it travels through a file,
+// so nothing about its shape is flattened on the way to the prober.
+func aProberProgramThatRefusesTheRecording(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	path := filepath.Join(dir, "ffprobe")
+	transcriptFile := filepath.Join(dir, "transcript")
+
+	transcript := "the first thing the program said\n" +
+		strings.Repeat("middle ", 100) +
+		"Invalid data found when processing input\n"
+
+	if err := os.WriteFile(transcriptFile, []byte(transcript), 0644); err != nil {
+		t.Fatalf("the test cannot write the transcript it was given: %v", err)
+	}
+
+	script := "#!/bin/sh\n" +
+		"for arg in \"$@\"; do\n" +
+		"  if [ \"$arg\" = \"-version\" ]; then\n" +
+		"    echo \"ffprobe version 9.0.2\"\n" +
+		"    exit 0\n" +
+		"  fi\n" +
+		"done\n" +
+		"cat \"" + transcriptFile + "\" >&2\n" +
+		"exit 1\n"
 
 	if err := os.WriteFile(path, []byte(script), 0755); err != nil {
 		t.Fatalf("the test cannot write the program it was given: %v", err)
