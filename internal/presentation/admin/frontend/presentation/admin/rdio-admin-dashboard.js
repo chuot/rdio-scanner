@@ -291,9 +291,12 @@ function cardMarkup(state, snapshot, inventory, series, busiestRows) {
   `;
 }
 
+// the figures' terms and values are server-sourced text — a version, a serving
+// folder — and pass through escapeHtml per the rule the primitives state: free
+// text the server carries is written as the text it is, and plants no element
 function figures(rows) {
   return `<dl class="rdio-dashboard-figures">${rows
-    .map(([term, value]) => `<div><dt>${term}</dt><dd class="rdio-dashboard-figure">${value}</dd></div>`)
+    .map(([term, value]) => `<div><dt>${escapeHtml(term)}</dt><dd class="rdio-dashboard-figure">${escapeHtml(value)}</dd></div>`)
     .join('')}</dl>`;
 }
 
@@ -396,7 +399,7 @@ function logHealthCard(snapshot) {
   const logs = snapshot.logs ?? {};
 
   const sources = (logs.sources ?? [])
-    .map((source) => `<li>${source.source} — ${source.errors} ${source.errors === 1 ? 'error' : 'errors'}, ${source.warnings} ${source.warnings === 1 ? 'warning' : 'warnings'}</li>`)
+    .map((source) => `<li>${escapeHtml(source.source)} — ${source.errors} ${source.errors === 1 ? 'error' : 'errors'}, ${source.warnings} ${source.warnings === 1 ? 'warning' : 'warnings'}</li>`)
     .join('');
 
   return `${figures([

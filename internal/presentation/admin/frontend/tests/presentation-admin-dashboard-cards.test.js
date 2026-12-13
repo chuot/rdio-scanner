@@ -506,6 +506,41 @@ test('the log health card names the parts of the server that wrote the log', () 
   el.disconnectedCallback();
 });
 
+// the server's words reach the page as data, never as markup: a version, a
+// serving folder, or a log source carrying a tag lands in the rendered output
+// escaped, and no element the server named exists in the tree
+test('the dashboard renders the server-sourced text as escaped text, never as markup', () => {
+  const status = structuredClone(STATUS);
+
+  status.server.version = '<img src=x onerror=alert(1)>';
+  status.server.baseDir = '</dd></dl><script>stealTheToken()</script>';
+  status.logs.sources = [{ source: '<b>injected</b>', errors: 1, warnings: 2 }];
+
+  const el = openDashboard(status, CONFIG);
+
+  try {
+    const injected = findAll(el, (node) => ['img', 'script', 'b'].includes(node.tag));
+
+    assert.deepEqual(
+      injected.map((node) => node.tag),
+      [],
+      `elements the server named are in the rendered tree (${injected.map((node) => node.tag).join(', ')}): the server's text is interpolated as markup`,
+    );
+
+    const html = el.body.innerHTML;
+
+    assert.ok(html.includes('&lt;img'), 'the version payload is not in the rendered output in escaped form');
+    assert.ok(!html.includes('<img'), 'the version payload is in the rendered output as a raw tag');
+    assert.ok(!html.includes('<script'), 'the serving folder payload is in the rendered output as a raw tag');
+    assert.ok(!html.includes('<b>'), 'the log source payload is in the rendered output as a raw tag');
+
+    // the figure still carries the server's words — as text, escaped
+    assert.match(figure(el, 'server', 'Version'), /img/, `the Version figure no longer carries the server's words: "${figure(el, 'server', 'Version')}"`);
+  } finally {
+    el.disconnectedCallback();
+  }
+});
+
 // the reading saves nothing: the message left the dashboard for its own section,
 // so the dashboard carries no form and no control that edits anything
 test('the dashboard carries no form and no editing control', () => {
