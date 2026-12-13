@@ -41,7 +41,15 @@ export function createAdminSocket({ url, token, WebSocketImpl = globalThis.WebSo
       websocket.send(token);
 
       websocket.onmessage = (ev) => {
-        emit({ type: 'config', config: JSON.parse(ev.data) });
+        let message;
+        try {
+          message = JSON.parse(ev.data);
+        } catch {
+          console.warn(`Invalid configuration message received, ${ev.data}`);
+          return;
+        }
+
+        emit({ type: 'config', config: message });
       };
     };
 

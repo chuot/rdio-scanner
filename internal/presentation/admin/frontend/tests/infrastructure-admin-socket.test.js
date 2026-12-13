@@ -103,6 +103,19 @@ describe('infrastructure/admin-socket — config push', () => {
 
         assert.deepEqual(events, [{ type: 'config', config: { systems: [{ id: 1 }] } }]);
     });
+
+    it('discards a malformed frame and keeps applying the frames after it', () => {
+        const { socket, events } = setup();
+
+        socket.connect();
+        FakeWebSocket.instances[0].open();
+        events.length = 0;
+
+        FakeWebSocket.instances[0].emit('not json');
+        FakeWebSocket.instances[0].emit(JSON.stringify({ systems: [{ id: 1 }] }));
+
+        assert.deepEqual(events, [{ type: 'config', config: { systems: [{ id: 1 }] } }]);
+    });
 });
 
 describe('infrastructure/admin-socket — close policy', () => {
