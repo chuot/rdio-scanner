@@ -174,13 +174,16 @@ func TestTheSurfaceKeepsItsSessionsStreamsAlive(t *testing.T) {
 	}
 }
 
-// TestTheKeepaliveIntervalKeepsAStreamWritingInsideTheSocketWriteBound:
-// the interval is chosen against the socket's thirty second write bound,
-// at or beyond which the stream closes before the next ping is due.
-func TestTheKeepaliveIntervalKeepsAStreamWritingInsideTheSocketWriteBound(t *testing.T) {
+// TestTheKeepaliveIntervalIsThePaceHeldSessionsAreAskedAt: the listener's
+// write timeout is an absolute per-request bound and the endpoint's subtree
+// clears it for the stream's life, so the interval races no socket bound: it is
+// the pace held sessions are asked at, and the ask is how a quiet session's
+// traffic stays steady and how a gone stream is found.
+func TestTheKeepaliveIntervalIsThePaceHeldSessionsAreAskedAt(t *testing.T) {
 	if sessionKeepalive > 10*time.Second {
-		t.Fatalf("the surface pings its sessions every %v: the socket's write bound is 30 seconds, and a "+
-			"stream that writes nothing for that long is closed. The interval has to sit well inside it.",
+		t.Fatalf("the surface pings its sessions every %v: the ask keeps a quiet session's traffic steady "+
+			"and finds a session whose stream is gone, and ten seconds is the pace the surface chose. A "+
+			"longer interval leaves a held session's traffic quiet without any bound asking for it.",
 			sessionKeepalive)
 	}
 }

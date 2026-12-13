@@ -95,7 +95,7 @@ func withSubtreeDeadlines(routes http.Handler, streams http.Handler, streamAt, r
 	tree := http.NewServeMux()
 
 	if streams != nil {
-		bounded := withRequestDeadline(streams, streamAt)
+		bounded := clearWriteDeadline(withRequestDeadline(streams, streamAt))
 
 		tree.Handle(mcpbackend.EndpointPath, bounded)
 		tree.Handle(mcpbackend.EndpointPath+"/", bounded)
@@ -104,6 +104,37 @@ func withSubtreeDeadlines(routes http.Handler, streams http.Handler, streamAt, r
 	tree.Handle("/", withRequestDeadline(routes, requestAt))
 
 	return tree
+}
+
+// clearWriteDeadline lifts the listener's write deadline for the handler's
+// lifetime. The listener's write timeout is an absolute per-request bound — set
+// once when the request is read and never reset per write — and a session stream
+// held past it is cut at the transport layer, so the endpoint's subtree runs its
+// streams with the deadline cleared and under the stream's own bound alone. The
+// listener's setting comes back when the handler returns, and the connection is
+// never left without it.
+func clearWriteDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		controller := http.NewResponseController(w)
+
+		if err := controller.SetWriteDeadline(time.Time{}); err != nil {
+			// A writer carrying no deadline — the in-memory transports the tests
+			// stand up — has nothing to clear, and the stream runs under its own
+			// bound alone.
+			next.ServeHTTP(w, r)
+
+			return
+		}
+
+		defer func() {
+			// The listener's write timeout, from this moment: whatever the
+			// connection writes after this handler runs under the listener's own
+			// setting again.
+			_ = controller.SetWriteDeadline(time.Now().Add(httpTimeout))
+		}()
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 // deadlineAnswer is the response writer the deadline middleware hands the handler,

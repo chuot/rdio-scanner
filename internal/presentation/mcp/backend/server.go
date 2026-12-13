@@ -41,9 +41,11 @@ const EndpointPath = "/mcp"
 const toolDeadline = 2 * time.Minute
 
 // sessionKeepalive is how often the surface asks held sessions whether
-// they are still there. The socket gives a connection thirty seconds
-// from its last write, and an assistant with nothing to ask writes
-// nothing: the ask keeps the stream live, well inside that bound.
+// they are still there. The listener's write timeout is an absolute
+// per-request bound and the endpoint's subtree clears it for the
+// stream's life, so the ask races no socket bound: it keeps a held
+// session's traffic steady and finds a session whose stream is gone,
+// at the pace the surface chose.
 const sessionKeepalive = 10 * time.Second
 
 // serverName is what the surface announces itself as: an operator
@@ -321,9 +323,11 @@ func keepStreamAlive(session *mcp.ServerSession, interval time.Duration) func() 
 				return
 
 			case <-ticker.C:
-				// The asking is the keepalive: the write is what the socket's write bound is
-				// measured against. A client that does not answer is a client whose stream is
-				// not being kept alive by this surface, and saying so is all there is to say.
+				// The asking is the keepalive: while the capability works, the ask
+				// keeps the session's stream writing at the pace and finds a session
+				// whose stream is gone. A client that does not answer is a client
+				// whose stream is not being kept alive by this surface, and saying so
+				// is all there is to say.
 				ctx, cancel := context.WithTimeout(context.Background(), interval)
 
 				_ = session.Ping(ctx, nil)
@@ -337,8 +341,8 @@ func keepStreamAlive(session *mcp.ServerSession, interval time.Duration) func() 
 }
 
 // keepSessionsAlive asks every session the surface is holding whether it is
-// still there, at the interval that keeps a stream writing inside the
-// socket's write bound. A closed session is off the list it walks.
+// still there, at the surface's keepalive pace. A closed session is off the
+// list it walks.
 func (s *Server) keepSessionsAlive(interval time.Duration) {
 	go func() {
 		ticker := time.NewTicker(interval)

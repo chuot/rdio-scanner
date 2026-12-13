@@ -16,12 +16,15 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -507,6 +510,113 @@ func TestTheModelContextProtocolSubtreeIsBoundedByItsOwnDeadline(t *testing.T) {
 	if completed.elapsed < requestBound {
 		t.Errorf("the assistant's request completed in %v, want it past the request bound of %v: the "+
 			"work that completes is work that outlived the administrator's bound", completed.elapsed, requestBound)
+	}
+}
+
+// TestTheMcpStreamOutlivesTheListenersWriteTimeout: the listener's write
+// timeout is an absolute per-request bound — set once when the request is read
+// and never reset per write — so a session stream held past it is cut at the
+// transport layer unless the endpoint's subtree clears it. The harness stands
+// up a real http.Server carrying the setting at a scaled value: the mechanism
+// is the setting, not the number. The endpoint's stream must survive to its
+// completion, and the exemption is the endpoint's alone — a non-stream route
+// that writes past the timeout is still cut.
+func TestTheMcpStreamOutlivesTheListenersWriteTimeout(t *testing.T) {
+	const (
+		writeTimeout  = 100 * time.Millisecond // the listener's setting, scaled
+		chunkInterval = 20 * time.Millisecond
+		chunks        = 25 // half a second of streaming, five times the bound
+	)
+
+	// The bounds the handlers are given sit well past the streaming, so the
+	// mechanism under test is the listener's write timeout alone.
+	streams := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		streamChunks(w, chunks, chunkInterval)
+	})
+
+	routes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		streamChunks(w, chunks, chunkInterval)
+	})
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("a listener could not be stood up: %v", err)
+	}
+
+	server := &http.Server{
+		Handler:      withSubtreeDeadlines(routes, streams, time.Minute, time.Minute),
+		ReadTimeout:  writeTimeout,
+		WriteTimeout: writeTimeout,
+	}
+
+	go server.Serve(listener)
+
+	t.Cleanup(func() { _ = server.Close() })
+
+	address := "http://" + listener.Addr().String()
+
+	arrived, end := readStreamChunks(address + "/mcp")
+
+	if arrived != chunks || end != io.EOF {
+		t.Errorf("the endpoint's stream delivered %d of %d chunks and ended with %v, want all of them "+
+			"and a clean end: the listener's write timeout is an absolute per-request bound, and a stream "+
+			"held past it is cut at the transport layer unless the endpoint's subtree clears it",
+			arrived, chunks, end)
+	}
+
+	// The exemption is the endpoint's alone: a non-stream route that writes
+	// past the timeout is still cut at the transport layer, so its stream
+	// never completes cleanly.
+	arrived, end = readStreamChunks(address + "/")
+
+	if arrived == chunks && end == io.EOF {
+		t.Errorf("the non-stream route delivered all %d chunks and ended cleanly: the exemption is the "+
+			"endpoint's alone and every other route keeps the listener's write timeout", chunks)
+	}
+}
+
+// streamChunks writes the stream a held session's stream is made of: chunks at
+// a steady pace, each flushed, the work running well past the listener's write
+// timeout.
+func streamChunks(w http.ResponseWriter, chunks int, pace time.Duration) {
+	flusher, _ := w.(http.Flusher)
+
+	for i := 1; i <= chunks; i++ {
+		_, _ = io.WriteString(w, fmt.Sprintf("chunk %d\n", i))
+
+		if flusher != nil {
+			flusher.Flush()
+		}
+
+		time.Sleep(pace)
+	}
+}
+
+// readStreamChunks reads a chunked stream from the address and reports how many
+// whole chunks arrived and how the body ended. A clean end of the body reads as
+// io.EOF; a stream severed at the transport layer reads as any other failure.
+func readStreamChunks(address string) (int, error) {
+	response, err := http.Get(address)
+	if err != nil {
+		return 0, err
+	}
+
+	defer response.Body.Close()
+
+	reader := bufio.NewReader(response.Body)
+
+	arrived := 0
+
+	for {
+		line, readErr := reader.ReadString('\n')
+
+		if strings.HasSuffix(line, "\n") {
+			arrived++
+		}
+
+		if readErr != nil {
+			return arrived, readErr
+		}
 	}
 }
 
