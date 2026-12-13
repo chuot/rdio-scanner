@@ -41,7 +41,9 @@ const (
 	dashboardHeldGroup = 1514000
 )
 
-// Assert the API refuses to save an incomplete dashboard and names the
+// TestTheAdministratorLandingReadAnswersWithWhatThisServerIsDoing is the whole read taken through the
+// server a deployment runs: a seeded deployment, a real recording posted to it, the connections an operator
+// opens, and the read the landing section is built from.
 func TestTheAdministratorLandingReadAnswersWithWhatThisServerIsDoing(t *testing.T) {
 	base := t.TempDir()
 

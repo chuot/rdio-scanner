@@ -952,8 +952,9 @@ func TestTheFfmpegNoticeIsFiledUnderFfmpeg(t *testing.T) {
 
 	srv := testServer(t)
 
-	// the station must be read from the path rather than looked up first:
-	// the test drives the endpoint with a station that is not in the
+	// What the wiring produces when the server carries an ffmpeg it could not write out — the
+	// notice the converter setup returned while the server was wired, which the server says once
+	// when it starts.
 	srv.converterNotice = notice
 
 	if err := srv.Start(context.Background()); err != nil {
@@ -1764,8 +1765,9 @@ func TestTheMigrationPassFilesWhatItSaid(t *testing.T) {
 	for _, want := range []struct {
 		level, message string
 	}{
-		// the test checks a station that lives in the catalog and is missing
-		// from the index: the test reads the store underneath the indexer to
+		// The talkgroup in no group is carried, and the group its v6 row named is not: the link is not
+		// written, and the group it named is said rather than left to whatever the backend called the
+		// refusal.
 		{"warn", `the migration carried talkgroup 203 "Un grouped" without its group: group 0 is not in this database`},
 		{"warn", "the migration could not carry 1 talkgroup: it is kept in the migrationArchive table"},
 		{"warn", `the migration could not carry talkgroup 207 "Orphaned": its system 10009 is not in this database`},
@@ -1945,8 +1947,8 @@ func TestAnUpgradedV663DeploymentAnswersItsAdministratorAndItsListeners(t *testi
 		}
 	}
 
-	// an archiving change has to reach the archiver and not just the file:
-	// the test flips the setting on a running server and watches the
+	// The subsystem counts are what the log view offers before anything is narrowed. `database` has to be
+	// one of them: it is how an operator finds the upgrade afterwards.
 	migration := 0
 
 	for _, source := range logs.Sources {
@@ -2119,9 +2121,10 @@ func TestAnUpgradedV663DeploymentAnswersItsAdministratorAndItsListeners(t *testi
 		t.Errorf("the deployment is branded %q, want %q", got, want)
 	}
 
-	// the archiver reads its settings from the live application, so a
-	// configuration change has to be picked up by the running archiver
-	// rather than only by a later restart: the test flips the setting on a
+	// A listener of the old deployment. The code whose date the v6 deployment gave it is still refused, at
+	// the moment that moment arrived; the code that never expires still opens the server; and the calls the
+	// old server recorded are still searchable, with the systems and talkgroups the migration resolved them
+	// onto.
 	conn := srv.dial(t, "/")
 
 	sendFrame(t, conn, `["PIN","`+encodeAccessCode("ABC123")+`"]`)
@@ -2182,8 +2185,9 @@ type migratedSystem struct {
 	Units      []migratedLabel `json:"units"`
 }
 
-// a recording is only complete once the archive file is on disk, so the
-// test checks the rows that record the capture after the file is
+// systemNamed picks one system out of the configuration answer by the identity the server hands out for it.
+// A deployment that answers no such system is not a deployment this test can go on reading, so it stops
+// there rather than reporting a field of a system that is not there.
 func systemNamed(t *testing.T, systems []migratedSystem, id uint64) migratedSystem {
 	t.Helper()
 
@@ -3332,8 +3336,11 @@ func TestTheHeldCallCollectorReturnsAfterTheServerStops(t *testing.T) {
 	}
 }
 
-// the track and the station are separate rows: the test asks the
-// station endpoint and checks the answer is the seeded track rather
+// TestTheServerFilesTheClampWarningsTheAccessReadSays: the
+// persistence read clamps a stored negative and says the line — the wiring is what
+// makes that line a row in the log view, where the operator of a server running as
+// a service actually looks. A deployment's policy changing in silence is the
+// failure; the log view is where the silence ends.
 func TestTheServerFilesTheClampWarningsTheAccessReadSays(t *testing.T) {
 	baseDir := t.TempDir()
 

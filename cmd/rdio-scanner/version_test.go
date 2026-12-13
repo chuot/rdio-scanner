@@ -62,7 +62,8 @@ func TestVersionMatchesThePinnedWireContract(t *testing.T) {
 	}
 }
 
-// the pinned wire contract test proves the comparison in both directions, so
+// TestThePinnedWireContractComparesCoresAndNotWholeVersions is that contract in both directions, so
+// that the comparison is not merely observed passing but seen refusing.
 func TestThePinnedWireContractComparesCoresAndNotWholeVersions(t *testing.T) {
 	pinned := pinnedWireCore(t)
 

@@ -82,7 +82,11 @@ func TestTheActionTheServiceManagerRunsWithIsNotAnActionToAskFor(t *testing.T) {
 	}
 }
 
-// recordedServiceLogger is a service manager's log that remembers what it was
+// recordedServiceLogger is a service manager's log that remembers what it was told, and at which level.
+//
+// The manager's log has three levels and a formatted form of each, and every one of them reports whether the
+// line got through. Nothing here cares: the server's log entries are the unformatted kind, and a line that
+// did not get through is not something the server can do anything about.
 type recordedServiceLogger struct {
 	mutex   sync.Mutex
 	levels  []string

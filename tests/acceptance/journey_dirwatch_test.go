@@ -195,8 +195,8 @@ func seedWatches(t *testing.T, db *sql.DB, dsd, trunk string) {
 	)
 }
 
-// dsdRecordingName is a recording the way dsd+ names one:
-// the clock, the talkgroup, the system as net and WACN, the
+// dsdRecordingName is a recording the way dsd+ names one: the clock first, then the talkgroup, then the
+// system as a net and a WACN, then the talkgroup again with its label, then the radio with its label.
 const dsdRecordingName = "120000_1514000_P25_0001.1234-5_1514000[Dispatch]_6789[Car 4].mp3"
 
 // trunkRecorderSidecar is the JSON a trunk-recorder instance

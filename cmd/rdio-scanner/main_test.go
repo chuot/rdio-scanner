@@ -39,9 +39,15 @@ import (
 	"rdio-scanner/internal/infrastructure/persistence"
 )
 
-// the command-line tests drive run itself from the arguments an operator
+// These are the tests of the command line itself: the modes the program reaches before it starts a server,
+// and the exit codes it ends with. Everything below drives `run`, the whole program, from the arguments an
+// operator types. The last argument of `run` is the stand-in answer to which embedded web bundles have no
+// application shell; the real answer is what the two application packages say about their own embeds.
 
-// an embedded bundle with no application shell warns at startup, names the
+// A server whose embedded bundle has no application shell says so at startup, names the command that
+// builds the bundles, and keeps serving: the API and the websocket work without the bundles, and the
+// operator is told what the missing pages are. The server is asked to listen on a word it cannot listen
+// on, so the run ends at the server starting and the warning is what the output holds.
 func TestTheServerWarnsAboutAnUnbuiltBundleAndNamesTheCommand(t *testing.T) {
 	base := t.TempDir()
 
@@ -153,7 +159,8 @@ func TestTheOperatorsSwitchesReachTheServerTheyWereTypedFor(t *testing.T) {
 	}
 }
 
-// the -admin_password mode stores the credential, says so in the log view, and
+// The -admin_password mode is a one-shot: it stores the credential, says so in the log view, and stops
+// without starting a server.
 func TestAdminPasswordModeStoresTheCredentialAndStops(t *testing.T) {
 	base := t.TempDir()
 
@@ -1169,7 +1176,8 @@ func testConfigIn(base string) app.Config {
 		Version: theCommandVersion,
 		Out:     io.Discard,
 
-		// the converter is the host's ffmpeg, so a test proves the program and not
+		// The converter is the ffmpeg the host installs: the one the command-line tests' server
+		// converts with, so that what a test proves is the program and not what one build carries.
 		Converter: func(dir string) (ports.AudioConverter, ports.AudioLengthProber, string) {
 			return ffmpeg.New(), ffmpeg.NewProber(dir), ""
 		},
@@ -1195,7 +1203,8 @@ func init() {
 // theCommandVersion is the version these tests configure their server with:
 const theCommandVersion = "8.0.0"
 
-// noBundlesUnbuilt is the stand-in bundle answer for tests reaching modes that
+// noBundlesUnbuilt is the stand-in answer for the tests that reach a mode which never starts a
+// server: the bundle question is not asked in those modes, so the answer does not matter.
 func noBundlesUnbuilt() []string {
 	return nil
 }

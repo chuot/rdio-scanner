@@ -24,7 +24,8 @@ import (
 // The access-code journey: the file lays out the story as one browser test per
 // user story, with the divergences it found recorded at the end.
 
-// The test server is configured here, with its own throwaway database, and the
+// The access codes the capture configures for its restricted phase, and what each one is there to be
+// tested for: one that names systems, one whose date has passed, and one that allows one session.
 const restrictedAccesses = `[
   { "id": 0, "code": "capture-open", "ident": "Capture open", "systems": "*" },
   { "id": 0, "code": "capture-scoped", "ident": "Capture scoped", "systems": [{ "id": 10001, "talkgroups": "*" }] },
@@ -42,7 +43,8 @@ func TestARestrictedServerAsksForAnAccessCodeBeforeAnythingElse(t *testing.T) {
 
 	sendFrame(t, conn, `["VER"]`)
 
-	// The API behind the proxy answers with the server-side view, which is what the
+	// The version is answered even before the access code: a client that has unlocked nothing still
+	// learns what server it is talking to.
 	assertFrame(t, conn, golden.scoped[0])
 
 	for offset, command := range []string{"CFG", "LCL", "CAL", "LFM"} {
@@ -88,7 +90,8 @@ func TestAFifthAccessCodeRefusesEvenAValidOne(t *testing.T) {
 	waitForLogMentioning(t, srv.db, "the access code for ident Capture open is locked after too many attempts")
 }
 
-// The one fixture every test in this file shares, kept in one place so all of
+// An access code whose date has passed is refused with the expiry rather than the prompt, so that a client
+// can tell a code that is wrong from a code that has run out.
 func TestAnExpiredAccessCodeIsAnsweredWithAnExpiry(t *testing.T) {
 	srv, _ := configuredTestServer(t)
 

@@ -38,7 +38,10 @@ const (
 	uploadSuccess = "Call imported successfully.\n"
 )
 
-// The same throwaway database is shared across every test in this file, so a
+// seededBlacklistServer is a started server holding the journeys' configuration. The configuration is
+// put in place before the server starts, because the server reads the upload credentials once and
+// answers every later upload against that list: a credential seeded after the start is a credential
+// the server never learned about.
 func seededBlacklistServer(t *testing.T) *journeyServer {
 	t.Helper()
 
@@ -59,7 +62,8 @@ func TestBlacklistingATalkgroupAndSavingTheTalkgroupsStoresBothHalves(t *testing
 
 	token := administratorToken(t, srv)
 
-	// The warning is the point: it is what the divergence test below checks, and
+	// The two talkgroups the operator starts from, saved the way the level has always taken them.
+	// The row the operator is standing on is row 1, reference 1514000.
 	if rec := srv.put("/api/admin/config/systems/1/talkgroups", token, `[
 		{"id": 1, "groupIds": [1], "label": "Dispatch 1", "name": "Dispatch 1", "tagId": 9, "talkgroup": 1, "talkgroupRef": 1514000},
 		{"id": 2, "groupIds": [1], "label": "Dispatch 2", "name": "Dispatch 2", "tagId": 9, "talkgroup": 2, "talkgroupRef": 1514100}
@@ -100,7 +104,11 @@ func TestBlacklistingATalkgroupAndSavingTheTalkgroupsStoresBothHalves(t *testing
 	assertEveryServerLogEntry(t, srv.db)
 }
 
-// A test server whose broadcast starts out holding a blacklist, the way a
+// TestARecordingForABlacklistedTalkgroupIsRefusedAndTheSameTalkgroupIsAcceptedWithoutTheEntry
+// is what the entry means: the server refuses a call on a talkgroup whose reference its blacklist
+// names, and the refusal follows the text, so taking the entry out accepts the call again. The
+// system has auto populate off, as the published guide says: the gate is on every call whose
+// talkgroup resolves, not only where unconfigured talkgroups are invented.
 func TestARecordingForABlacklistedTalkgroupIsRefusedAndTheSameTalkgroupIsAcceptedWithoutTheEntry(t *testing.T) {
 	srv := seededBlacklistServer(t)
 
@@ -135,10 +143,12 @@ func TestARecordingForABlacklistedTalkgroupIsRefusedAndTheSameTalkgroupIsAccepte
 		t.Errorf("the server kept %d calls for the blacklisted reference, want none", rows)
 	}
 
-	// It saves through the API rather than seeding the store directly: the point
+	// The refusal is written for the operator to find in the server's own log view: the uploader is
+	// told the server took the recording, whatever the ingest makes of it.
 	storedLogMentioning(t, srv.db, "talkgroup 1514000 blacklisted")
 
-	// is that the display is shown for a broadcast the server itself built, and
+	// The talkgroup the entry does not name is accepted, so the refusal is the entry and not the
+	// system, the credential, or the recording.
 	answered = srv.uploadRecording(t, uploadedRecording{
 		key:       blacklistUploadKey,
 		systemRef: 10001,
@@ -210,7 +220,9 @@ func TestSavingTheSystemsSectionAfterBlacklistingLeavesTheBlacklistAndTheRemoved
 		t.Fatalf("saving the talkgroups with the blacklist was answered %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// The test case for a person opening the blacklist for the first time, and
+	// The Systems section, as the page submits it: the fields of the system row, and no copy of the
+	// sites, talkgroups, and units the level sections save. The label is what the operator came to
+	// change, which is what makes the section ask to be saved.
 	rec := srv.put("/api/admin/config/systems", token, `[{
 		"alert": "",
 		"autoPopulate": false,
@@ -330,7 +342,8 @@ func seedBlacklistConfiguration(t *testing.T, db *sql.DB) {
 			query: `INSERT INTO "apikeys" ("apikeyId", "disabled", "ident", "key", "order", "systems") VALUES (1, 0, 'blacklist upload', ?, 0, '"*"')`,
 			args:  []any{blacklistUploadKey},
 		},
-		// The check is what a person would see, with the API query as the source of
+		// The recordings are kept as they were posted: the journeys are about which calls the
+		// server refuses, not about what ffmpeg makes of them.
 		seedStatement{
 			query: `INSERT INTO "options" ("key", "value") VALUES ('audioConversion', '0')`,
 		},

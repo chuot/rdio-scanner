@@ -62,7 +62,8 @@ func TestBlacklistingATalkgroupStoresBothHalvesAndTheSystemsSectionShowsTheEntry
 		t.Errorf("the system's blacklist reads %q, want the reference the action stored", got)
 	}
 
-	// The API reaches the broadcast, and the broadcast reaches its blacklist, so
+	// The same reading carries the talkgroups the action stored: the blacklisted talkgroup is gone
+	// from the system the operator opens, which is what the operator sees when the section is reloaded.
 	systems := systemsSection(t, readAuthorized(t, srv, token, "/api/admin/config/systems"))
 
 	for _, system := range systems {
