@@ -62,22 +62,29 @@ class FakeWebSocket {
 
 function createFakeTimer() {
     const scheduled = [];
+    const pending = new Map();
+    let nextTimerId = 1;
 
     const setTimeoutImpl = (callback, delay) => {
-        const entry = { callback, delay };
-        scheduled.push(entry);
-        return entry;
+        const id = nextTimerId++;
+        scheduled.push({ id, callback, delay });
+        pending.set(id, { callback, delay });
+        return id;
     };
 
     return {
         setTimeoutImpl,
+        clearTimeoutImpl: (id) => pending.delete(id),
         fireAll() {
-        const pending = [...scheduled];
-            scheduled.length = 0;
-            pending.forEach((entry) => entry.callback());
+            const entries = [...pending.values()];
+            pending.clear();
+            entries.forEach((entry) => entry.callback());
         },
         get scheduled() {
             return scheduled;
+        },
+        get pending() {
+            return pending;
         },
     };
 }
@@ -91,6 +98,7 @@ function setup() {
         url: 'ws://localhost:3000/',
         WebSocketImpl: FakeWebSocket,
         setTimeoutImpl: timer.setTimeoutImpl,
+        clearTimeoutImpl: timer.clearTimeoutImpl,
     });
 
     socket.subscribe((event) => events.push(event));
@@ -223,5 +231,22 @@ describe('infrastructure/listener-socket — reconnect policy', () => {
         socket.close();
 
         assert.equal(timer.scheduled.length, 0);
+    });
+
+    it('close() during a pending reconnect cancels it, so no socket reopens', () => {
+        const { socket, events, timer } = setup();
+
+        socket.connect();
+        FakeWebSocket.instances[0].open();
+        events.length = 0;
+
+        FakeWebSocket.instances[0].close(1006);
+        assert.equal(timer.pending.size, 1);
+
+        socket.close();
+
+        assert.equal(timer.pending.size, 0);
+        assert.equal(FakeWebSocket.instances.length, 1);
+        assert.deepEqual(events, [{ type: 'unlinked' }]);
     });
 });

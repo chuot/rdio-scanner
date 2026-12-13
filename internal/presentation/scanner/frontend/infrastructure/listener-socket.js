@@ -22,8 +22,9 @@
 
 export const RECONNECT_DELAY_MS = 2000;
 
-export function createListenerSocket({ url, WebSocketImpl = globalThis.WebSocket, setTimeoutImpl = globalThis.setTimeout }) {
+export function createListenerSocket({ url, WebSocketImpl = globalThis.WebSocket, setTimeoutImpl = globalThis.setTimeout, clearTimeoutImpl = globalThis.clearTimeout }) {
   let websocket = null;
+  let reconnectTimer = null;
 
   const subscribers = new Set();
 
@@ -66,7 +67,7 @@ export function createListenerSocket({ url, WebSocketImpl = globalThis.WebSocket
       emit({ type: 'unlinked' });
 
       if (ev.code !== 1000) {
-        setTimeoutImpl(() => open(), RECONNECT_DELAY_MS);
+        reconnectTimer = setTimeoutImpl(() => open(), RECONNECT_DELAY_MS);
       }
     };
   };
@@ -87,6 +88,11 @@ export function createListenerSocket({ url, WebSocketImpl = globalThis.WebSocket
     send,
 
     close() {
+      if (reconnectTimer !== null) {
+        clearTimeoutImpl(reconnectTimer);
+        reconnectTimer = null;
+      }
+
       if (!websocket) return;
 
       detach(websocket);
