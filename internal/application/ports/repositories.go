@@ -202,7 +202,7 @@ type ApikeyRepository interface {
 
 // OptionsRepository holds the server options, including the signing secret. It is the
 // configuration in effect, not a database view: ReadOptions reports what the server runs
-// with, and WriteOptions replaces what it runs with and then persists it. Re-querying
+// with, and WriteOptions stores what it runs with once the save succeeds. Re-querying
 // the table would answer an administrator with stored rows rather than running state.
 type OptionsRepository interface {
 	ReadOptions(ctx context.Context) (domain.Options, error)

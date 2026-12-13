@@ -528,11 +528,12 @@ func TestReloadOptionsLeavesNoCredentialOnRecordWhenNoneIsStored(t *testing.T) {
 	}
 }
 
-func TestWriteOptionsKeepsTheSubmittedOptionsInEffectWhenTheStoreRejectsTheWrite(t *testing.T) {
+func TestWriteOptionsLeavesTheRunningOptionsUnchangedWhenTheStoreRejectsTheWrite(t *testing.T) {
 	db := openLegacyDatabaseWithout(t, "accesses", "apikeys", "logs", "options")
 	options := NewOptions(db, DialectSqlite)
 
-	if _, err := options.ReadOptions(context.Background()); err != nil {
+	running, err := options.ReadOptions(context.Background())
+	if err != nil {
 		t.Fatalf("ReadOptions: %v", err)
 	}
 
@@ -552,8 +553,10 @@ func TestWriteOptionsKeepsTheSubmittedOptionsInEffectWhenTheStoreRejectsTheWrite
 		t.Fatalf("ReadOptions: %v", err)
 	}
 
-	if live.Branding != "Unstored Dispatch" {
-		t.Errorf("the server is running with %q, want the submitted branding: the legacy server replaces the options before it stores them", live.Branding)
+	if live.Branding != running.Branding {
+		t.Errorf("the server is running with %q after a save that never reached the store, want the %q it "+
+			"was running with: a failed save changes nothing the server enforces, and the running options "+
+			"are replaced only once the store holds them", live.Branding, running.Branding)
 	}
 }
 

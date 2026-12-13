@@ -879,17 +879,15 @@ func (options *Options) ReadOptions(ctx context.Context) (domain.Options, error)
 	return options.Stored, nil
 }
 
-// WriteOptions replaces the stored options.
+// WriteOptions stores the given options and makes them the ones the server runs with.
 func (options *Options) WriteOptions(ctx context.Context, next domain.Options) error {
 	if options.Err != nil {
 		return options.Err
 	}
 
 	if options.SaveErr != nil {
-		// A save that cannot be persisted still leaves the submitted value in effect,
-		// the legacy server's save order.
-		options.Stored = next
-
+		// A save that cannot be persisted changes nothing: the options the server
+		// runs with are the ones it was running with before the save.
 		return options.SaveErr
 	}
 

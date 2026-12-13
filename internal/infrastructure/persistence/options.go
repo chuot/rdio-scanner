@@ -27,7 +27,7 @@ import (
 
 // Options is the server's options, held as the configuration in effect: `ReadOptions`
 // answers with what the server runs with, not what the `options` table holds, and
-// `WriteOptions` replaces what it runs with and then stores it.
+// `WriteOptions` stores what it runs with once the save succeeds.
 type Options struct {
 	store store
 
@@ -103,19 +103,22 @@ func (options *Options) ReadOptions(ctx context.Context) (domain.Options, error)
 	return next, nil
 }
 
-// WriteOptions makes the given options the ones the server runs with and then stores them,
-// and the save answers with what was submitted: this section is never read back.
+// WriteOptions stores the given options and makes them the ones the server runs with, and
+// the save answers with what was submitted: this section is never read back. A save that
+// cannot reach the store changes nothing the server enforces.
 func (options *Options) WriteOptions(ctx context.Context, next domain.Options) error {
-	// The submitted options take effect under the mutex; the rows are written
-	// outside it, as in `Accesses.SaveAccesses`.
+	// The rows are written outside the mutex, as in `Accesses.SaveAccesses`, and the
+	// submitted options take effect under it only once the save succeeds: the store is
+	// written before the live cache is published, so a failed save leaves the running
+	// options the ones the server keeps enforcing.
+	if err := options.write(ctx, next); err != nil {
+		return err
+	}
+
 	options.mutex.Lock()
 	options.live = next
 	options.loaded = true
 	options.mutex.Unlock()
-
-	if err := options.write(ctx, next); err != nil {
-		return err
-	}
 
 	return nil
 }
