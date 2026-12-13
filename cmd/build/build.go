@@ -1151,14 +1151,25 @@ func buildState(repo string, o options) (planState, error) {
 	return state, nil
 }
 
-// runStep runs one step in its own directory with its extra environment,
-// and lets whatever the program says reach the operator.
+// runStep runs one step in its own directory with its extra environment, and
+// lets whatever the program says land where the step says: a step that names
+// nowhere reaches the operator through the process streams.
 func runStep(s step) error {
 	cmd := exec.Command(s.name, s.args...)
 	cmd.Dir = s.dir
 	cmd.Env = append(os.Environ(), s.env...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+
+	// the step's output lands where the step says; a step that names nowhere
+	// leaves the writers empty, and the process streams answer for them
+	cmd.Stdout = s.stdout
+	if cmd.Stdout == nil {
+		cmd.Stdout = os.Stdout
+	}
+
+	cmd.Stderr = s.stderr
+	if cmd.Stderr == nil {
+		cmd.Stderr = os.Stderr
+	}
 
 	return cmd.Run()
 }

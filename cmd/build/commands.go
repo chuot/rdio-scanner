@@ -17,6 +17,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -482,8 +483,8 @@ func isContainerTarget(word string) bool {
 }
 
 // step is one external command: a directory, a program, its
-// arguments, and its extra environment; composed here, executed
-// there, so a test can read a command line.
+// arguments, its extra environment, and where its output lands;
+// composed here, executed there, so a test can read a command line.
 type step struct {
 	label string
 
@@ -494,6 +495,13 @@ type step struct {
 	name string
 	args []string
 	env  []string
+
+	// stdout and stderr are where the step's output lands. A step that
+	// names nowhere lets its output reach the process streams, the way a
+	// run asks for; a caller that composes the step with writers of its
+	// own captures the output instead.
+	stdout io.Writer
+	stderr io.Writer
 }
 
 // serverStep composes the server binary for the run's target, last

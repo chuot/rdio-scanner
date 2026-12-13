@@ -125,6 +125,38 @@ func TestAStepRunsInItsOwnDirectoryWithItsOwnExit(t *testing.T) {
 	}
 }
 
+// A step that names where its output lands has it land there: a caller
+// composes the step with the writers it reads the output from, and the
+// program's words arrive in them instead of only in the process streams. A
+// step that names nowhere still reaches the process streams, the way the run
+// above asks for every day.
+func TestARunStepLandsItsOutputWhereTheStepSays(t *testing.T) {
+	dir := t.TempDir()
+
+	var out, errOut bytes.Buffer
+
+	s := step{
+		label:  "probe",
+		dir:    dir,
+		name:   "sh",
+		args:   []string{"-c", "printf to-out; printf to-err >&2"},
+		stdout: &out,
+		stderr: &errOut,
+	}
+
+	if err := runStep(s); err != nil {
+		t.Fatalf("runStep: %v", err)
+	}
+
+	if out.String() != "to-out" {
+		t.Errorf("the step's standard output landed %q, want %q", out.String(), "to-out")
+	}
+
+	if errOut.String() != "to-err" {
+		t.Errorf("the step's standard error landed %q, want %q", errOut.String(), "to-err")
+	}
+}
+
 // a clean run removes the release output, the client dependencies, and the bundle
 // contents, and leaves the .gitkeep placeholders that keep a plain go build compiling
 func TestCleanRemovesTheReleaseOutputAndTheBundleContentsAndLeavesThePlaceholders(t *testing.T) {
