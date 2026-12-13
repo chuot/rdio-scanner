@@ -35,6 +35,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -622,20 +623,114 @@ func TestServerReportsAFailedRetentionPassAndStillSchedulesTheNextOne(t *testing
 	}
 }
 
+// the test checks the failed assembly the way an operator's process would feel it:
+// through the files the deployment leaves open. A server that cannot be assembled
+// has nothing to undo, but the database it opened stays open until it is closed,
+// and a start that ends in a failure has to close it with the claim, the way the
+// stop does. The handle is watched through the process's open files, the handle
+// itself never being handed out. The migration failure is a file that is not a
+// database at all; the wiring failure is a credential cost outside the range the
+// credential allows.
+func TestAServerThatCannotBeAssembledLeavesNoDatabaseHandleOpen(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the open handle is watched through the process's open files, which this platform does not list")
+	}
+
+	for _, testCase := range []struct {
+		name   string
+		config func(baseDir string) Config
+		failed string
+	}{
+		{
+			name: "the migration cannot bring a file that is not a database to the schema",
+			config: func(baseDir string) Config {
+				// The migration is the first thing that reads the file, and the
+				// file answers that it is not a database.
+				_ = os.WriteFile(filepath.Join(baseDir, "rdio-scanner.db"),
+					[]byte("this is not a database, it is a sentence about one"), 0644)
+
+				return testConfigIn(baseDir, io.Discard)
+			},
+			failed: "file is not a database",
+		},
+		{
+			name: "the wiring refuses a credential cost outside the allowed range",
+			config: func(baseDir string) Config {
+				config := testConfigIn(baseDir, io.Discard)
+				config.BcryptCost = 32
+
+				return config
+			},
+			failed: "outside allowed inclusive range",
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			baseDir := t.TempDir()
+
+			srv, err := New(testCase.config(baseDir))
+
+			if srv != nil || err == nil {
+				t.Fatal("the assembly succeeded, want the failure of the path under test")
+			}
+
+			if !strings.Contains(err.Error(), testCase.failed) {
+				t.Fatalf("the assembly failed with %v, want the failure naming %q: the path under test is the one that failed", err, testCase.failed)
+			}
+
+			if leaked := openFilesUnder(t, baseDir); len(leaked) > 0 {
+				t.Errorf("the failed assembly left %d file(s) of the deployment open: %v, want the database closed with the claim", len(leaked), leaked)
+			}
+		})
+	}
+}
+
+// openFilesUnder lists the process's open files that live under dir.
+func openFilesUnder(t *testing.T, dir string) []string {
+	t.Helper()
+
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatalf("the test cannot read the process's open files: %v", err)
+	}
+
+	var open []string
+
+	for _, entry := range entries {
+		target, err := os.Readlink(filepath.Join("/proc/self/fd", entry.Name()))
+		if err != nil {
+			continue
+		}
+
+		if strings.HasPrefix(target, dir) {
+			open = append(open, target)
+		}
+	}
+
+	return open
+}
+
 // the test checks both the plain and the v1 error shapes agree, because
 // clients are split between the two, and the two handlers share the code
 func TestServerSplitsTheListeningAddressTheConfigurationNames(t *testing.T) {
 	for _, testCase := range []struct {
-		name     string
-		listen   string
-		wantAddr string
-		wantPort string
+		name         string
+		listen       string
+		wantAddr     string
+		wantPort     string
+		wantEndpoint string
 	}{
-		{name: "the default", listen: ":3000", wantAddr: "0.0.0.0", wantPort: "3000"},
-		{name: "an address with a port", listen: "127.0.0.1:8080", wantAddr: "127.0.0.1", wantPort: "8080"},
-		{name: "a name with no port", listen: "radio.example.com", wantAddr: "radio.example.com", wantPort: "3000"},
-		{name: "nothing at all", listen: "", wantAddr: "0.0.0.0", wantPort: "3000"},
-		{name: "the http port", listen: ":80", wantAddr: "0.0.0.0", wantPort: "80"},
+		{name: "the default", listen: ":3000", wantAddr: "0.0.0.0", wantPort: "3000", wantEndpoint: "0.0.0.0:3000"},
+		{name: "an address with a port", listen: "127.0.0.1:8080", wantAddr: "127.0.0.1", wantPort: "8080", wantEndpoint: "127.0.0.1:8080"},
+		{name: "a name with no port", listen: "radio.example.com", wantAddr: "radio.example.com", wantPort: "3000", wantEndpoint: "radio.example.com:3000"},
+		{name: "nothing at all", listen: "", wantAddr: "0.0.0.0", wantPort: "3000", wantEndpoint: "0.0.0.0:3000"},
+		{name: "the http port", listen: ":80", wantAddr: "0.0.0.0", wantPort: "80", wantEndpoint: "0.0.0.0:80"},
+		// The IPv6 shapes beside the IPv4 ones: a host in brackets is read as the
+		// host it is, a name without its port gets the default, and every pair
+		// joins into the one address a listener binds.
+		{name: "an IPv6 address with a port", listen: "[::1]:3000", wantAddr: "::1", wantPort: "3000", wantEndpoint: "[::1]:3000"},
+		{name: "an IPv6 address with no port", listen: "[::1]", wantAddr: "::1", wantPort: "3000", wantEndpoint: "[::1]:3000"},
+		{name: "every interface over IPv6", listen: "::", wantAddr: "::", wantPort: "3000", wantEndpoint: "[::]:3000"},
+		{name: "an IPv6 address on another port", listen: "[2001:db8::1]:8443", wantAddr: "2001:db8::1", wantPort: "8443", wantEndpoint: "[2001:db8::1]:8443"},
 	} {
 		got := serverAddresses(&Config{Listen: testCase.listen, SslListen: ":3000"}, "radio")
 
@@ -643,6 +738,35 @@ func TestServerSplitsTheListeningAddressTheConfigurationNames(t *testing.T) {
 			t.Errorf("%s: %q became %s:%s, want %s:%s", testCase.name, testCase.listen,
 				got.addr, got.port, testCase.wantAddr, testCase.wantPort)
 		}
+
+		if endpoint := net.JoinHostPort(got.addr, got.port); endpoint != testCase.wantEndpoint {
+			t.Errorf("%s: %q answers at %s, want %s: the pair the parse gives is the pair a listener binds",
+				testCase.name, testCase.listen, endpoint, testCase.wantEndpoint)
+		}
+	}
+}
+
+// the pair the parse gives is the pair a listener binds, and the kernel is asked
+// whether it binds: the bracketed form of an IPv6 host is the shape a raw re-join
+// once turned into an address no listener could take. The listener takes an address
+// of its own, the way every listener in the tests does.
+func TestTheParsedIPv6AddressBinds(t *testing.T) {
+	addr, port := splitListenAddress("[::1]:3000")
+
+	if addr != "::1" || port != "3000" {
+		t.Fatalf(`"[::1]:3000" became %s:%s, want ::1:3000: the parse under test is the one that failed`, addr, port)
+	}
+
+	listener, err := net.Listen("tcp", net.JoinHostPort(addr, "0"))
+	if err != nil {
+		t.Fatalf("the parsed IPv6 address does not bind: %v", err)
+	}
+
+	defer listener.Close()
+
+	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok || !tcpAddr.IP.IsLoopback() {
+		t.Errorf("the listener bound %v, want the loopback the address names", listener.Addr())
 	}
 }
 

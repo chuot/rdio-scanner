@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -255,6 +256,15 @@ func New(config Config) (*Server, error) {
 
 	srv.db = db
 
+	// The start that cannot be assembled closes what it opened, in the order the stop
+	// does: the database first, then the claim, so the next rdio-scanner process to
+	// claim the deployment finds the files idle rather than mid-write. Every failure
+	// past the open walks through here.
+	closeOpened := func() {
+		_ = db.Close()
+		_ = lock.Close()
+	}
+
 	// The clock is created before the migration because the migration stamps the rows it
 	// archives with the server's clock, as every writer this server owns stamps its entries.
 	srv.clock = clock.NewClock()
@@ -272,7 +282,7 @@ func New(config Config) (*Server, error) {
 	}); err != nil {
 		// The prefix the migration carries, and the statement it named, are what file this line under
 		// the database subsystem: only the file is added beside them, and none of them is rewritten.
-		_ = lock.Close()
+		closeOpened()
 		return nil, nameTheDatabaseFile(config, err)
 	}
 
@@ -284,18 +294,18 @@ func New(config Config) (*Server, error) {
 	// Only a deployment held in a file has a file to tighten.
 	if dialect == persistence.DialectSqlite {
 		if err := persistence.TightenDatabaseFileMode(config.GetDbFilePath()); err != nil {
-			_ = lock.Close()
+			closeOpened()
 			return nil, err
 		}
 	}
 
 	if err := persistence.Seed(ctx, db, dialect); err != nil {
-		_ = lock.Close()
+		closeOpened()
 		return nil, err
 	}
 
 	if err := srv.wire(migrationLines); err != nil {
-		_ = lock.Close()
+		closeOpened()
 		return nil, err
 	}
 
@@ -966,7 +976,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	// Both the plain and the https listeners are built and registered with the server before
 	// any goroutine runs, so the list the stop walks to shut the addresses down is complete
 	// before the serving and TLS goroutines could start appending to it.
-	serving := s.httpServer(fmt.Sprintf("%s:%s", addresses.addr, addresses.port))
+	serving := s.httpServer(net.JoinHostPort(addresses.addr, addresses.port))
 
 	// The https failure is carried on a channel of one: the TLS goroutine records the
 	// failure before the stop that ends this listener, so by the time the serving
@@ -1001,7 +1011,7 @@ func (s *Server) Serve(ctx context.Context) error {
 // tlsServer builds the https listener, registered with the server the way every address
 // it answers on is registered, before the goroutine that answers it starts.
 func (s *Server) tlsServer(addresses addresses, tlsConfig *tls.Config) *http.Server {
-	server := s.httpServer(fmt.Sprintf("%s:%s", addresses.sslAddr, addresses.sslPort))
+	server := s.httpServer(net.JoinHostPort(addresses.sslAddr, addresses.sslPort))
 
 	server.TLSConfig = tlsConfig
 
@@ -1099,8 +1109,8 @@ func (s *Server) waitForInterrupt() {
 	}()
 }
 
-// addresses is the pair of addresses the configuration names, split the way the legacy
-// server splits them.
+// addresses is the pair of addresses the configuration names, each read into the host
+// and port a listener binds, beside the host the announcement names.
 type addresses struct {
 	hostname string
 
@@ -1130,8 +1140,16 @@ func serverAddresses(config *Config, hostname string) addresses {
 func splitListenAddress(listen string) (string, string) {
 	addr, port := listen, "3000"
 
-	if parts := strings.Split(listen, ":"); len(parts) > 1 {
-		addr, port = parts[0], parts[1]
+	// The address is either host:port or a bare host. net.SplitHostPort reads both
+	// shapes and the brackets an IPv6 address wears; the colon-split this replaces
+	// read "[::1]:3000" as the host "[" and never read an address that was all
+	// colons at all.
+	if host, splitPort, err := net.SplitHostPort(listen); err == nil {
+		addr, port = host, splitPort
+	} else if len(addr) > 1 && strings.HasPrefix(addr, "[") && strings.HasSuffix(addr, "]") {
+		// A bracketed address with no port: the brackets are the shape of the
+		// address, not part of the host it names.
+		addr = addr[1 : len(addr)-1]
 	}
 
 	if len(addr) == 0 {
