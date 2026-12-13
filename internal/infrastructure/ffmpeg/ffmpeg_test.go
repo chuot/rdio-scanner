@@ -779,3 +779,109 @@ func TestAConverterWhoseProgramWentAwayStopsClaimingItHasOne(t *testing.T) {
 		t.Error("Available() = true after its program went away, want false: the status view describes the converter this server can run now")
 	}
 }
+
+// aProgramThatHangsOnItsFirstConversion writes a program that answers the filter
+// probe with the given filter list: its first conversion drains what it is handed,
+// writes the marker, and then hangs until it is killed, and every conversion after
+// the first converts. The marker is how the test knows the program has started,
+// and what the program reads to tell its first conversion from its later ones.
+func aProgramThatHangsOnItsFirstConversion(t *testing.T, marker string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	path := filepath.Join(dir, "ffmpeg")
+	filtersFile := filepath.Join(dir, "filters")
+
+	if err := os.WriteFile(filtersFile, []byte(filtersWithLoudnorm), 0644); err != nil {
+		t.Fatalf("the test cannot write the filter list it was given: %v", err)
+	}
+
+	script := "#!/bin/sh\n" +
+		"for arg in \"$@\"; do\n" +
+		"  if [ \"$arg\" = \"-filters\" ]; then\n" +
+		"    cat \"" + filtersFile + "\"\n" +
+		"    exit 0\n" +
+		"  fi\n" +
+		"done\n" +
+		"cat > /dev/null\n" +
+		"if [ -f \"" + marker + "\" ]; then\n" +
+		"  printf 'converted by the program the server was given'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"printf 'started' > \"" + marker + "\"\n" +
+		"exec sleep 30\n"
+
+	if err := os.WriteFile(path, []byte(script), 0755); err != nil {
+		t.Fatalf("the test cannot write the program it was given: %v", err)
+	}
+
+	return path
+}
+
+// TestACancelledConversionLeavesTheConverterClaimed is the client that went away
+// mid-recording: the run belongs to a request whose context was cancelled, the
+// program had started and said nothing before it was killed. The conversion reports
+// its failure and keeps the recording — but the program is not gone, so the claim
+// stands and the next conversion runs.
+func TestACancelledConversionLeavesTheConverterClaimed(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "started")
+
+	converter := NewAt(aProgramThatHangsOnItsFirstConversion(t, marker))
+
+	in := ports.AudioFile{Filename: "call.wav", Mime: "audio/wav", Data: recordedRecording(t)}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	type outcome struct {
+		converted ports.AudioFile
+		err       error
+	}
+
+	done := make(chan outcome, 1)
+
+	go func() {
+		converted, err := converter.Convert(ctx, in, domain.AudioConversionEnabled, nil)
+		done <- outcome{converted, err}
+	}()
+
+	// the cancel kills a running conversion, so it waits until the program has
+	// started: the marker is the program's own saying so
+	started := time.Now()
+
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+
+		if time.Since(started) > 10*time.Second {
+			t.Fatal("the program the converter was given never started")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	cancel()
+
+	select {
+	case got := <-done:
+		if got.err == nil {
+			t.Fatal("a conversion its caller stopped reported no failure")
+		}
+
+		if !bytes.Equal(got.converted.Data, in.Data) {
+			t.Error("the recording was changed by a conversion its caller stopped")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the conversion its caller stopped never came back")
+	}
+
+	if !converter.Available() {
+		t.Error("Available() = false after a conversion its caller stopped, want true: the program started and the caller went away, and the converter is not gone")
+	}
+
+	if _, err := converter.Convert(context.Background(), in, domain.AudioConversionEnabled, nil); err != nil {
+		t.Errorf("the conversion after the stopped one = %v, want it to run", err)
+	}
+}

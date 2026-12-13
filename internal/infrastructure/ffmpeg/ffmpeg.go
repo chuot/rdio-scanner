@@ -215,9 +215,14 @@ func (converter *Converter) Convert(ctx context.Context, in ports.AudioFile, mod
 
 			// A program that could not be run is gone: the claim drops, and the
 			// next conversion's report names the missing converter once per run.
-			converter.mutex.Lock()
-			converter.available = false
-			converter.mutex.Unlock()
+			// A run a cancelled context killed is not a program that is gone —
+			// the program started and the caller went away — so the claim stands
+			// and the next conversion runs.
+			if command.Process == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				converter.mutex.Lock()
+				converter.available = false
+				converter.mutex.Unlock()
+			}
 		}
 
 		if len(report) > 512 {
