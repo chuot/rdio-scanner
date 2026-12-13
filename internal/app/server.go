@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 	"sync"
 	"time"
 
@@ -946,7 +947,8 @@ func (s *Server) Close() error {
 
 // Serve answers the configured address, and the https address when the configuration
 // names a certificate or asks for one obtained automatically. It returns only when the
-// server has stopped, and an operator's interrupt stops the server.
+// server has stopped, and an operator's interrupt or an orchestrator's SIGTERM stops
+// the server.
 func (s *Server) Serve(ctx context.Context) error {
 	s.waitForInterrupt()
 
@@ -1038,13 +1040,15 @@ func (s *Server) httpServer(addr string) *http.Server {
 	return server
 }
 
-// waitForInterrupt stops the server when the operator interrupts it, the legacy
-// SIGINT handling. The first interrupt asks for the polite stop; a second ends the
-// process, and it stays watched while the stop runs, because a stop can hang.
+// waitForInterrupt stops the server when the operator interrupts it or when an
+// orchestrator signals it: Ctrl-C is the legacy SIGINT handling, and SIGTERM is
+// the stop an orchestrator sends — a container runtime stops a container with it.
+// The first signal asks for the polite stop; a second ends the process, and it
+// stays watched while the stop runs, because a stop can hang.
 func (s *Server) waitForInterrupt() {
 	signals := make(chan os.Signal, 8)
 
-	signal.Notify(signals, os.Interrupt)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 
 	go func() {
 		<-signals
