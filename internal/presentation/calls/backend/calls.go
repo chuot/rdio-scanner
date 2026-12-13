@@ -324,5 +324,6 @@ func writeJSON(w http.ResponseWriter, payload any) {
 		return
 	}
 
+	w.Header().Set("Content-Type", "application/json")
 	w.Write(body)
 }

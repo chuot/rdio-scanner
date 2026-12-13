@@ -750,8 +750,9 @@ func (admin *Admin) reportUnreadableRequest(r *http.Request, reason error) {
 }
 
 // writeJSON answers with a payload, and with the failure status the frozen contract
-// fixes when the payload cannot be written at all; no Content-Type is named, as the
-// legacy server never named one.
+// fixes when the payload cannot be written at all; the payload is named as JSON, because
+// the answer is JSON and a client reads it as JSON because the answer says so, not
+// because the bytes happen to look like JSON.
 func writeJSON(w http.ResponseWriter, payload any) {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -760,5 +761,6 @@ func writeJSON(w http.ResponseWriter, payload any) {
 		return
 	}
 
+	w.Header().Set("Content-Type", "application/json")
 	w.Write(body)
 }

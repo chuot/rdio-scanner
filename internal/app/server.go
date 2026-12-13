@@ -671,7 +671,9 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 	// Every request the server answers carries a deadline, so an administrator's request
 	// fails cleanly instead of hanging on a silent database. The assistant endpoint carries
 	// the stream bound instead, because a session's stream lives as long as the session.
-	s.routes = withSubtreeDeadlines(mux, assistant, streamDeadline, RequestDeadline)
+	// Every answer also carries the security headers the two applications are built under,
+	// set once here over the whole tree rather than per endpoint.
+	s.routes = withSecurityHeaders(withSubtreeDeadlines(mux, assistant, streamDeadline, RequestDeadline))
 
 	return nil
 }

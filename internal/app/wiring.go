@@ -109,6 +109,37 @@ func withSubtreeDeadlines(routes http.Handler, streams http.Handler, streamAt, r
 	return tree
 }
 
+// securityHeaders are the response headers every answer carries, whatever answers it:
+// the policy the two applications are built under, the frame and sniffing guards, and
+// the referrer bound. The policy holds each source to what the applications actually
+// load: scripts, styles, and images from the same origin, with inline styles for the
+// widths the dashboard sets on its own elements, data: images for the one graphic a
+// stylesheet draws inline, and same-origin connections for the API and the listener
+// socket. A page never frames this server, a form never leaves it, and no object is
+// ever embedded.
+var securityHeaders = map[string]string{
+	"Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; " +
+		"form-action 'self'; object-src 'none'",
+	"X-Frame-Options":        "DENY",
+	"X-Content-Type-Options": "nosniff",
+	"Referrer-Policy":        "same-origin",
+}
+
+// withSecurityHeaders puts the headers every answer carries on every answer: the API
+// endpoints, both application shells, the assistant endpoint, and the socket upgrades
+// alike. They are set before the handler runs and the deadline wrapper passes the
+// header map through, so an answer the handler writes carries them with it.
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for header, value := range securityHeaders {
+			w.Header().Set(header, value)
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 // clearWriteDeadline lifts the listener's write deadline for the handler's
 // lifetime. The listener's write timeout is an absolute per-request bound — set
 // once when the request is read and never reset per write — and a session stream

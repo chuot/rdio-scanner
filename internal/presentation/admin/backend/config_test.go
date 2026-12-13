@@ -456,6 +456,28 @@ func TestLoginEndpointAnswersTheCapturedLogin(t *testing.T) {
 	}
 }
 
+// The login answer is JSON, and the endpoint says so: a client reads the body as JSON
+// because the answer names it, not because the body happens to look like JSON.
+func TestLoginEndpointNamesItsJSONContentType(t *testing.T) {
+	fixture := newAdminFixture()
+
+	fixture.options.Stored.AdminPasswordHash = captureCredential
+
+	rec := fixture.serve(adminRequest{
+		body:   `{"password":"` + captureCredential + `"}`,
+		method: http.MethodPost,
+		path:   "/api/admin/login",
+	})
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want the answer to name its own format", got)
+	}
+}
+
 // A wrong credential is refused with nothing said back, and the only trace of it is a warning in the log
 // view naming the machine that tried.
 func TestLoginEndpointRefusesTheWrongCredentialWithTheCapturedStatus(t *testing.T) {

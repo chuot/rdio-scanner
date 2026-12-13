@@ -95,6 +95,27 @@ func TestSearchEndpointAnswersAPageOfCallHistory(t *testing.T) {
 	}
 }
 
+// The page is JSON, and the endpoint says so: a client reads the body as JSON because the
+// answer names it, not because the body happens to look like JSON.
+func TestSearchEndpointNamesItsJSONContentType(t *testing.T) {
+	fixture := newCallsFixture(t)
+
+	rec := fixture.serve(callsRequest{
+		method: http.MethodPost,
+		path:   "/api/calls/search",
+		token:  adminToken,
+		body:   `{"limit":2,"sort":-1}`,
+	})
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/calls/search = %d, want the page: %s", rec.Code, rec.Body.String())
+	}
+
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want the answer to name its own format", got)
+	}
+}
+
 // A search that filters narrows the page, and the criteria the caller asked with come back as the
 // caller asked them: the echo says what this server was asked, not what it managed to use.
 func TestSearchEndpointFiltersBySystemAndTalkgroup(t *testing.T) {

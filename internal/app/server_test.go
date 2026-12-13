@@ -100,6 +100,55 @@ func TestServerStartsAgainstAFreshDatabaseAndAnswersTheAdministrator(t *testing.
 	}
 }
 
+// The response headers every answer carries, however it is answered: the policy the
+// two applications are built under, the frame and sniffing guards, and the referrer
+// bound. The test reads them off the composed route tree, so one pass covers the API
+// endpoints, both application shells, and whatever else the wiring serves.
+var theSecurityHeaders = map[string]string{
+	"Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; " +
+		"form-action 'self'; object-src 'none'",
+	"X-Frame-Options":        "DENY",
+	"X-Content-Type-Options": "nosniff",
+	"Referrer-Policy":        "same-origin",
+}
+
+func TestEveryAnswerCarriesTheSecurityHeaders(t *testing.T) {
+	srv := startedTestServer(t)
+
+	for _, probe := range []struct {
+		name string
+		ask  func(*Server) *httptest.ResponseRecorder
+	}{
+		{
+			"POST /api/admin/login",
+			func(s *Server) *httptest.ResponseRecorder {
+				return s.post("/api/admin/login", `{"password":"rdio-scanner"}`)
+			},
+		},
+		{
+			"GET /",
+			func(s *Server) *httptest.ResponseRecorder { return s.get("/") },
+		},
+		{
+			"GET /admin/",
+			func(s *Server) *httptest.ResponseRecorder { return s.get("/admin/") },
+		},
+	} {
+		rec := probe.ask(srv)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want the probe answered: %s", probe.name, rec.Code, rec.Body.String())
+		}
+
+		for header, want := range theSecurityHeaders {
+			if got := rec.Header().Get(header); got != want {
+				t.Errorf("%s: %s = %q, want %q", probe.name, header, got, want)
+			}
+		}
+	}
+}
+
 // the database file holds the signing secret, the admin password hash, the access
 // codes, and the API keys — strictly more than the ini that holds the database
 // password — so a file this start creates comes out readable and writable by its
