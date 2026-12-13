@@ -75,6 +75,47 @@ func TestTheServerSaysNothingWhenBothBundlesAreBuilt(t *testing.T) {
 	}
 }
 
+// A deployment that asked for https and cannot answer it ends with a failure
+// status: the server stops itself the moment its https address cannot be
+// answered, and the process reports that failure so a service manager sees a
+// failed start and can act on it. A zero status reports the shutdown as a
+// success and the manager leaves the deployment down.
+func TestTheBinaryEndsInFailureWhenItCannotAnswerItsTLSAddress(t *testing.T) {
+	base := t.TempDir()
+
+	plain, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserving the plain address: %v", err)
+	}
+
+	secure, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserving the https address: %v", err)
+	}
+
+	plainAddr := plain.Addr().String()
+	secureAddr := secure.Addr().String()
+
+	plain.Close()
+	secure.Close()
+
+	out := &bytes.Buffer{}
+
+	code := run([]string{
+		"-base_dir", base,
+		"-listen", plainAddr,
+		"-ssl_listen", secureAddr,
+		"-ssl_cert_file", filepath.Join(base, "missing.crt"),
+		"-ssl_key_file", filepath.Join(base, "missing.key"),
+	}, out, noBundlesUnbuilt)
+
+	if code == 0 {
+		t.Fatalf("the server exited 0 after its https address could not be answered, want a failure "+
+			"status: the deployment asked for https and got none, and a service manager reads a zero "+
+			"status as a clean run and leaves the deployment down:\n%s", out.String())
+	}
+}
+
 // The warning names every application it says is unbuilt, and the one command that builds them.
 func TestTheBundleWarningNamesEveryUnbuiltApplication(t *testing.T) {
 	line := bundleWarning([]string{"scanner", "admin"})

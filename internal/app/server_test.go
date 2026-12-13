@@ -3059,7 +3059,12 @@ func TestTheServerStopsWhenItCannotAnswerItsTLSAddress(t *testing.T) {
 	// and checks the answer names the seeded one rather than merely
 	// matching a shape
 	select {
-	case <-serveDone:
+	case err := <-serveDone:
+		if err == nil {
+			t.Error("the server stopped on the TLS failure but Serve reported success, want the failure " +
+				"said on the way out: a service manager reading a zero status sees a clean run and " +
+				"leaves the deployment down instead of bringing it back")
+		}
 
 	case <-time.After(10 * time.Second):
 		t.Fatal("the server kept running with a TLS address it cannot answer, want it to have stopped")

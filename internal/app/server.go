@@ -948,7 +948,8 @@ func (s *Server) Close() error {
 // Serve answers the configured address, and the https address when the configuration
 // names a certificate or asks for one obtained automatically. It returns only when the
 // server has stopped, and an operator's interrupt or an orchestrator's SIGTERM stops
-// the server.
+// the server. A deployment that asked for https and cannot answer it ends Serve with
+// the failure: an ordinary stop still ends it with nil.
 func (s *Server) Serve(ctx context.Context) error {
 	s.waitForInterrupt()
 
@@ -961,8 +962,13 @@ func (s *Server) Serve(ctx context.Context) error {
 	// before the serving and TLS goroutines could start appending to it.
 	serving := s.httpServer(fmt.Sprintf("%s:%s", addresses.addr, addresses.port))
 
+	// The https failure is carried on a channel of one: the TLS goroutine records the
+	// failure before the stop that ends this listener, so by the time the serving
+	// listener returns the failure is on the channel and Serve answers with it.
+	tlsFailed := make(chan error, 1)
+
 	if len(s.config.SslCertFile) > 0 && len(s.config.SslKeyFile) > 0 {
-		go s.listenTLS(s.tlsServer(addresses, nil), addresses)
+		go s.listenTLS(s.tlsServer(addresses, nil), addresses, tlsFailed)
 
 	} else if s.config.SslAutoCert != "" {
 		manager := &autocert.Manager{
@@ -971,14 +977,19 @@ func (s *Server) Serve(ctx context.Context) error {
 			HostPolicy: autocert.HostWhitelist(s.config.SslAutoCert),
 		}
 
-		go s.listenTLS(s.tlsServer(addresses, manager.TLSConfig()), addresses)
+		go s.listenTLS(s.tlsServer(addresses, manager.TLSConfig()), addresses, tlsFailed)
 	}
 
 	if err := serving.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 
-	return nil
+	select {
+	case err := <-tlsFailed:
+		return err
+	default:
+		return nil
+	}
 }
 
 // tlsServer builds the https listener, registered with the server the way every address
@@ -993,8 +1004,10 @@ func (s *Server) tlsServer(addresses addresses, tlsConfig *tls.Config) *http.Ser
 
 // listenTLS answers the https address with a certificate the deployment provided or
 // one the server obtains for itself. A listener that cannot start stops the server:
-// a deployment that asked for https must not go on answering over http only.
-func (s *Server) listenTLS(serving *http.Server, addresses addresses) {
+// a deployment that asked for https must not go on answering over http only. The
+// failure is recorded on the channel Serve reads before the stop runs, so the stop
+// that ends the serving listener also carries the failure out of Serve.
+func (s *Server) listenTLS(serving *http.Server, addresses addresses, tlsFailed chan<- error) {
 	s.announceTLS(addresses)
 
 	var err error
@@ -1006,6 +1019,11 @@ func (s *Server) listenTLS(serving *http.Server, addresses addresses) {
 	}
 
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		// The recording runs before the stop: the stop is what ends the serving
+		// listener, and Serve reads the channel once it has, so a failure recorded
+		// after the stop could be missed by the read that follows it.
+		tlsFailed <- err
+
 		_ = s.logs.AppendLog(context.Background(), domain.LogEntry{
 			DateTime: s.clock.Now(),
 			Level:    domain.LogLevelError,
