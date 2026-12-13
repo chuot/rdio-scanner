@@ -796,6 +796,68 @@ func TestIngestCallReportsUnknownAggregatesWhenAutoPopulateIsOff(t *testing.T) {
 	}
 }
 
+// The system auto-populate saved is deleted under the save, and the read-back that
+// follows the save does not carry it: the call resolves to nothing, and the outcome
+// is Unknown. The operator is told — the silent return would leave a recording the
+// server refused with no trace of why.
+func TestIngestCallLogsTheRecordingWhenTheReadBackLosesTheSystem(t *testing.T) {
+	fixture := newIngestFixture()
+
+	call := validIngestCall()
+	call.Meta.SystemRef = 42
+	call.Meta.TalkgroupRef = 1514000
+
+	fixture.systems.DeletesRefOnReload = 42
+
+	result, err := fixture.ingest(call)
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+
+	if result.Outcome != IngestCallUnknown {
+		t.Errorf("outcome = %q, want %q", result.Outcome, IngestCallUnknown)
+	}
+
+	if len(fixture.calls.Saved) != 0 {
+		t.Error("a call the server cannot place must not be stored")
+	}
+
+	if !fixture.loggedAs(domain.LogSourceIngest, "the recording test.wav does not match any system or talkgroup the server knows") {
+		t.Errorf("logs = %v, want the call the server could not place, named by the recording it came from", fixture.logMessages())
+	}
+}
+
+// The talkgroup auto-populate saved is deleted under the save, and the read-back that
+// follows the save does not carry it: the system is there, the talkgroup is not, and
+// the call resolves to nothing. The operator is told, as in the system case.
+func TestIngestCallLogsTheRecordingWhenTheReadBackLosesTheTalkgroup(t *testing.T) {
+	fixture := newIngestFixture()
+	fixture.seedKnownSystem()
+
+	call := validIngestCall()
+	call.Meta.SystemRef = 1
+	call.Meta.TalkgroupRef = 1514000
+
+	fixture.systems.DeletesRefOnReload = 1514000
+
+	result, err := fixture.ingest(call)
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+
+	if result.Outcome != IngestCallUnknown {
+		t.Errorf("outcome = %q, want %q", result.Outcome, IngestCallUnknown)
+	}
+
+	if len(fixture.calls.Saved) != 0 {
+		t.Error("a call the server cannot place must not be stored")
+	}
+
+	if !fixture.loggedAs(domain.LogSourceIngest, "the recording test.wav does not match any system or talkgroup the server knows") {
+		t.Errorf("logs = %v, want the call the server could not place, named by the recording it came from", fixture.logMessages())
+	}
+}
+
 func TestIngestCallRejectsADuplicateWithinTheWindow(t *testing.T) {
 	fixture := newIngestFixture()
 

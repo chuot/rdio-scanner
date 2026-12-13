@@ -294,6 +294,11 @@ type Systems struct {
 	// SubSectionDeletesSystem models the system being deleted under a per-level
 	// save: the level is stored while the system it aimed at is already gone.
 	SubSectionDeletesSystem bool
+
+	// DeletesRefOnReload models a row deleted between a save and the reload
+	// that follows it: the list read back is missing the system carrying that
+	// system reference, or the talkgroup carrying that talkgroup reference.
+	DeletesRefOnReload uint
 }
 
 var _ ports.SystemRepository = (*Systems)(nil)
@@ -304,7 +309,33 @@ func (systems *Systems) AllSystems(ctx context.Context) (domain.Systems, error) 
 		return nil, systems.Err
 	}
 
-	return systems.Stored, nil
+	if systems.DeletesRefOnReload == 0 {
+		return systems.Stored, nil
+	}
+
+	out := domain.Systems{}
+
+	for _, system := range systems.Stored {
+		if system.SystemRef == systems.DeletesRefOnReload {
+			continue
+		}
+
+		talkgroups := domain.Talkgroups{}
+
+		for _, talkgroup := range system.Talkgroups {
+			if talkgroup.TalkgroupRef == systems.DeletesRefOnReload {
+				continue
+			}
+
+			talkgroups = append(talkgroups, talkgroup)
+		}
+
+		system.Talkgroups = talkgroups
+
+		out = append(out, system)
+	}
+
+	return out, nil
 }
 
 // SaveSystems replaces the stored systems, assigning identifiers to a system

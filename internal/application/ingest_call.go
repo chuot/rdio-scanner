@@ -418,12 +418,20 @@ func (handler *IngestCallHandler) Handle(ctx context.Context, cmd IngestCallComm
 		if stored, ok := systems.ByRef(call.System.SystemRef); ok {
 			call.System = stored
 		} else {
+			// The system is gone from the read-back — it was deleted under the save —
+			// so the recording is the only thing this line can name.
+			handler.log(ctx, domain.LogLevelWarn, domain.LogSourceIngest, fmt.Sprintf("the recording %s does not match any system or talkgroup the server knows", call.AudioFilename))
+
 			return IngestCallResult{Outcome: IngestCallUnknown}, nil
 		}
 
 		if stored, ok := call.System.Talkgroups.ByRef(call.Talkgroup.TalkgroupRef); ok {
 			call.Talkgroup = stored
 		} else {
+			// The talkgroup is gone from the read-back — it was deleted under the save —
+			// so the recording is the only thing this line can name.
+			handler.log(ctx, domain.LogLevelWarn, domain.LogSourceIngest, fmt.Sprintf("the recording %s does not match any system or talkgroup the server knows", call.AudioFilename))
+
 			return IngestCallResult{Outcome: IngestCallUnknown}, nil
 		}
 
