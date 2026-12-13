@@ -86,7 +86,8 @@ func (d *daemon) run() {
 }
 
 // asksTheServiceManager reports whether the named action is one to ask the
-// manager to do rather than the action the manager runs the service with;
+// manager to do rather than the action the manager runs the service with; an
+// empty action means the operator did not use this mode at all.
 func asksTheServiceManager(action string) bool {
 	return action != "" && action != serviceActionRun
 }

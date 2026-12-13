@@ -678,8 +678,12 @@ func (s *Server) wire(migrationLines []domain.LogEntry) error {
 
 // Start runs the startup the legacy server runs: the up notice, the base folder, the
 // configuration read out of the database, the held calls from the last stop, the
-// pruning timer, and the directory watches.
-// Three legacy parts are absent because this server does not have them: the ingest
+// pruning timer, and the directory watches. Three legacy parts are absent because this
+// server does not have them: the ingest consumer goroutine, because a call is finished
+// before the thing that found it is answered; the register-and-forget loop, because the
+// hub holds its own sessions and tells the listener-count debouncer when the count of
+// listeners changes; and the administrator socket, which has nothing to start and comes
+// up when an administrator connects.
 func (s *Server) Start(ctx context.Context) error {
 	// The instant the start sequence ran is what the status read counts an uptime from. It
 	// is recorded here and not read back from a log line: the log is something the operator

@@ -34,7 +34,9 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, unbuiltBundles))
 }
 
-// unbuiltBundles answers which applications the embedded bundles do not
+// unbuiltBundles answers which applications the embedded bundles do not carry: a
+// bundle with nothing in it but the placeholder is a bundle no client build has ever
+// written, and the pages it serves are the pages the operator will not see.
 func unbuiltBundles() []string {
 	var names []string
 
@@ -49,7 +51,8 @@ func unbuiltBundles() []string {
 	return names
 }
 
-// bundleWarning is the one line the server says about bundles it cannot
+// bundleWarning is the one line the server says about bundles it cannot serve: the
+// applications named, and the command that builds them.
 func bundleWarning(names []string) string {
 	apps := strings.Join(names, " and ")
 
@@ -107,12 +110,15 @@ func run(args []string, stdout io.Writer, unbuilt func() []string) int {
 	}
 
 	// the administrator password mode is a one-shot that needs the database and
-	// nothing else: the way a deployment sets its credential from a script, or an
+	// nothing else: the way a deployment sets its credential from a script, or the
+	// way an operator recovers a server whose credential was lost.
 	if config.NewAdminPassword != "" {
 		return changeAdminPassword(config)
 	}
 
 	// a bundle that has never been built answers its pages with 404: the warning
+	// is said after the one-shot modes and before the server starts, and the
+	// server keeps serving without the applications the tree never built.
 	if names := unbuilt(); len(names) > 0 {
 		fmt.Fprintln(stdout, bundleWarning(names))
 	}
@@ -166,8 +172,10 @@ func serve(config *Config, stdout io.Writer) int {
 }
 
 // serverConfig is the configuration the composition root builds a server
-// from: the effective configuration, plus what this program decides on its
-// own way of running: where the server says what it says out loud, whose
+// from: the effective configuration the command line and the ini file produce,
+// with the three things this program decides on its own way of running — where
+// the server says what it says out loud, whose copy of the log entries an
+// operator reads, and which ffmpeg the server converts with.
 func serverConfig(config *Config, out io.Writer, echo app.LogEcho) app.Config {
 	return app.Config{
 		BaseDir:     config.BaseDir,
@@ -286,7 +294,7 @@ func maintenanceHeader(config *Config) string {
 }
 
 // changeAdminPassword is the -admin_password mode: store the credential the
-// administrator chose, say so in the log view, and stop without starting a
+// administrator chose, say so in the log view, and stop without starting a server.
 func changeAdminPassword(config *Config) int {
 	ctx := context.Background()
 

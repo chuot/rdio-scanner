@@ -294,7 +294,7 @@ func (handler *IngestCallHandler) Handle(ctx context.Context, cmd IngestCallComm
 	}
 
 	// Auto-populate invents a system only when the server-wide option enables it.
-	if domain.ShouldCreateSystem(options, call.Meta) && !call.HasSystem() {
+	if domain.ShouldCreateSystem(options) && !call.HasSystem() {
 		populated = true
 
 		system := domain.System{}

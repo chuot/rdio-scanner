@@ -125,7 +125,7 @@ func (meta IngestMeta) HasSiteClaim() bool {
 
 // ShouldCreateSystem reports whether auto-populate should invent the system the call
 // claims. Only the server-wide option creates a system, as in the legacy server.
-func ShouldCreateSystem(options Options, meta IngestMeta) bool {
+func ShouldCreateSystem(options Options) bool {
 	return options.AutoPopulate
 }
 
