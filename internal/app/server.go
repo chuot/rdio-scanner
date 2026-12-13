@@ -275,6 +275,19 @@ func New(config Config) (*Server, error) {
 		return nil, nameTheDatabaseFile(config, err)
 	}
 
+	// The migration has brought the database file into being — or found it already
+	// there — and the file holds the signing secret, the admin password hash, the
+	// access codes, and the API keys, so its mode is tightened to owner alone before
+	// anything else runs against it. A start that cannot make the mode so serves on
+	// nothing: the claim is released and the error says which file stands in the way.
+	// Only a deployment held in a file has a file to tighten.
+	if dialect == persistence.DialectSqlite {
+		if err := persistence.TightenDatabaseFileMode(config.GetDbFilePath()); err != nil {
+			_ = lock.Close()
+			return nil, err
+		}
+	}
+
 	if err := persistence.Seed(ctx, db, dialect); err != nil {
 		_ = lock.Close()
 		return nil, err

@@ -100,6 +100,66 @@ func TestServerStartsAgainstAFreshDatabaseAndAnswersTheAdministrator(t *testing.
 	}
 }
 
+// the database file holds the signing secret, the admin password hash, the access
+// codes, and the API keys — strictly more than the ini that holds the database
+// password — so a file this start creates comes out readable and writable by its
+// owner alone, the way the ini is created
+func TestAServerStartLeavesItsDatabaseFileOwnerOnly(t *testing.T) {
+	baseDir := t.TempDir()
+
+	srv, err := New(testConfigIn(baseDir, io.Discard))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	t.Cleanup(func() { srv.stop(context.Background()) })
+
+	info, err := os.Stat(filepath.Join(baseDir, "rdio-scanner.db"))
+	if err != nil {
+		t.Fatalf("reading the database file the start created: %v", err)
+	}
+
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the database file the start created is at mode %04o, want 0600: the file holds the "+
+			"signing secret, the admin password hash, the access codes, and the API keys, and any local "+
+			"user who can read it can forge an administrator token", mode)
+	}
+}
+
+// a file an earlier start left looser is tightened to owner-only: the protection
+// does not depend on the mode the file came out at, so a deployment upgraded onto
+// it is protected on its first start after the upgrade
+func TestAServerStartTightensALooserDatabaseFileAlreadyOnDisk(t *testing.T) {
+	baseDir := t.TempDir()
+
+	dbFile := filepath.Join(baseDir, "rdio-scanner.db")
+
+	if err := os.WriteFile(dbFile, nil, 0o600); err != nil {
+		t.Fatalf("creating the database file: %v", err)
+	}
+
+	if err := os.Chmod(dbFile, 0o666); err != nil {
+		t.Fatalf("chmod %s: %v", dbFile, err)
+	}
+
+	srv, err := New(testConfigIn(baseDir, io.Discard))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	t.Cleanup(func() { srv.stop(context.Background()) })
+
+	info, err := os.Stat(dbFile)
+	if err != nil {
+		t.Fatalf("reading the database file's mode: %v", err)
+	}
+
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the database file already on disk is still at mode %04o, want 0600: a start tightens "+
+			"the file it opens whatever mode it found", mode)
+	}
+}
+
 // the migration rewrites an old ini file and keeps a copy of the original:
 // the test checks both, because the copy is what lets an operator undo it
 func TestServerAcceptsTheDefaultCredentialWithoutStoringIt(t *testing.T) {

@@ -18,7 +18,9 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -564,5 +566,107 @@ func TestVacuumFailsWithSqlitesLockErrorAgainstABusyDatabase(t *testing.T) {
 
 	if elapsed < 400*time.Millisecond {
 		t.Errorf("Vacuum failed after %v, want the busy timeout waited out before the failure: a held database is waited for, not skipped", elapsed)
+	}
+}
+
+// the database file the start creates holds the signing secret, the admin password
+// hash, the access codes, and the API keys, so the mode the driver happened to
+// give it is not the mode the deployment is left at: a start tightens whatever
+// mode the file came out at
+func TestTightenDatabaseFileModeTightensAFileTheDriverLeftLoose(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "rdio-scanner.db")
+
+	if err := os.WriteFile(dbFile, nil, 0o600); err != nil {
+		t.Fatalf("creating the database file: %v", err)
+	}
+
+	if err := os.Chmod(dbFile, 0o644); err != nil {
+		t.Fatalf("chmod %s: %v", dbFile, err)
+	}
+
+	if err := TightenDatabaseFileMode(dbFile); err != nil {
+		t.Fatalf("TightenDatabaseFileMode: %v", err)
+	}
+
+	info, err := os.Stat(dbFile)
+	if err != nil {
+		t.Fatalf("reading the database file's mode: %v", err)
+	}
+
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("mode = %04o, want 0600: the file holds the signing secret and the API keys", mode)
+	}
+}
+
+// a file already at the owner-only mode is left alone: the tightening runs on
+// every start, and a start must not rewrite the bits of a file that is already
+// protected
+func TestTightenDatabaseFileModeLeavesAnOwnerOnlyFileAlone(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "rdio-scanner.db")
+
+	if err := os.WriteFile(dbFile, nil, 0o600); err != nil {
+		t.Fatalf("creating the database file: %v", err)
+	}
+
+	chmodCalls := 0
+
+	fakeChmod := func(string, os.FileMode) error {
+		chmodCalls++
+
+		return nil
+	}
+
+	if err := tightenDatabaseFileMode(dbFile, fakeChmod); err != nil {
+		t.Fatalf("tightenDatabaseFileMode: %v", err)
+	}
+
+	if chmodCalls != 0 {
+		t.Errorf("chmod was called %d time(s) on a file already at mode 0600, want it not called", chmodCalls)
+	}
+}
+
+// a start that cannot make the mode owner-only is refused an error naming the
+// file, the way the unwritable-file clause names the folder that stands in the
+// way: the operator works out which file to fix from this sentence alone. The
+// operation is passed in so the refusal is shown for a file another account
+// owns without another account on this machine.
+func TestTightenDatabaseFileModeRefusesNamingTheFileWhenTheModeCannotBeMadeSo(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "rdio-scanner.db")
+
+	if err := os.WriteFile(dbFile, nil, 0o600); err != nil {
+		t.Fatalf("creating the database file: %v", err)
+	}
+
+	if err := os.Chmod(dbFile, 0o666); err != nil {
+		t.Fatalf("chmod %s: %v", dbFile, err)
+	}
+
+	operErr := errors.New("operation not permitted")
+
+	fakeChmod := func(string, os.FileMode) error {
+		return operErr
+	}
+
+	err := tightenDatabaseFileMode(dbFile, fakeChmod)
+
+	if err == nil {
+		t.Fatal("a start whose chmod was refused: want a failure, got none")
+	}
+
+	if !strings.Contains(err.Error(), dbFile) {
+		t.Errorf("error = %q, want it to name %s: the operator works out which file to fix from this sentence alone", err, dbFile)
+	}
+
+	if !errors.Is(err, operErr) {
+		t.Errorf("error = %q, want it to carry the chmod failure: the sentence the operator reads names the cause", err)
+	}
+
+	info, statErr := os.Stat(dbFile)
+	if statErr != nil {
+		t.Fatalf("reading the database file's mode: %v", statErr)
+	}
+
+	if mode := info.Mode().Perm(); mode != 0o666 {
+		t.Errorf("mode = %04o after a refused chmod, want 0666: a refused start changes nothing", mode)
 	}
 }

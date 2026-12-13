@@ -20,6 +20,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -97,6 +98,40 @@ func Open(settings Settings) (*sql.DB, error) {
 	db.SetMaxOpenConns(25)
 
 	return db, nil
+}
+
+// TightenDatabaseFileMode makes the database file readable and writable by its
+// owner alone, whatever mode the file came out at: the file holds the signing
+// secret, the admin password hash, the access codes, and the API keys —
+// strictly more than the ini that holds the database password, which is created
+// owner-only — and a local user who can read it can forge an administrator
+// token. A start that cannot make the mode so is refused an error naming the
+// file, and the server serves on nothing.
+func TightenDatabaseFileMode(path string) error {
+	return tightenDatabaseFileMode(path, os.Chmod)
+}
+
+// tightenDatabaseFileMode carries the decision and the operation, with the
+// operation passed in so the refusal can be shown for a file another account
+// owns without another account on this machine — the same reason the
+// unwritable-file clause in the start's guard is shown for a stat result the
+// test names. The file's own bits are read rather than assumed: a file already
+// at the owner-only mode is left alone, and one at any looser mode is tightened.
+func tightenDatabaseFileMode(path string, chmod func(string, os.FileMode) error) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("the mode of the database file %s cannot be read: %w", path, err)
+	}
+
+	if info.Mode().Perm() == 0o600 {
+		return nil
+	}
+
+	if err := chmod(path, 0o600); err != nil {
+		return fmt.Errorf("the mode of the database file %s cannot be made owner-only: %w", path, err)
+	}
+
+	return nil
 }
 
 // VacuumMeasurements are the sqlite file's page facts read around the VACUUM
