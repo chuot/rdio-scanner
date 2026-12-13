@@ -206,18 +206,17 @@ func (admin *Admin) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/user-remove", admin.UserRemove)
 }
 
-// Login starts an administrator session. The credential is counted before it is looked
-// at, which is the use case's decision and not this endpoint's; what matters here is
-// that the address handed to it is the address the server names, so the attempts
-// counted here and the warning about a guessed access code on a listener connection
-// are about the same machine.
-//
 // maxLoginBodyBytes is the ceiling on the body the login endpoint will read: the
 // credential is checked only after the body is decoded, so the cap bounds an
 // anonymous POST — a login body carries a password field, and nothing legitimate
 // comes near it. The upload endpoint's cap is the same shape for the same reason.
 const maxLoginBodyBytes = 64 << 10
 
+// Login starts an administrator session. The credential is counted before it is looked
+// at, which is the use case's decision and not this endpoint's; what matters here is
+// that the address handed to it is the address the server names, so the attempts
+// counted here and the warning about a guessed access code on a listener connection
+// are about the same machine.
 func (admin *Admin) Login(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
