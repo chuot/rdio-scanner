@@ -23,8 +23,9 @@
 
 export const RECONNECT_DELAY_MS = 2000;
 
-export function createAdminSocket({ url, token, WebSocketImpl = globalThis.WebSocket, setTimeoutImpl = globalThis.setTimeout }) {
+export function createAdminSocket({ url, token, WebSocketImpl = globalThis.WebSocket, setTimeoutImpl = globalThis.setTimeout, clearTimeoutImpl = globalThis.clearTimeout }) {
   let websocket = null;
+  let reconnectTimer = null;
 
   const subscribers = new Set();
 
@@ -58,7 +59,7 @@ export function createAdminSocket({ url, token, WebSocketImpl = globalThis.WebSo
         websocket = null;
         emit({ type: 'unauthorized' });
       } else {
-        setTimeoutImpl(() => open(), RECONNECT_DELAY_MS);
+        reconnectTimer = setTimeoutImpl(() => open(), RECONNECT_DELAY_MS);
       }
     };
   };
@@ -67,6 +68,11 @@ export function createAdminSocket({ url, token, WebSocketImpl = globalThis.WebSo
     connect: open,
 
     close() {
+      if (reconnectTimer !== null) {
+        clearTimeoutImpl(reconnectTimer);
+        reconnectTimer = null;
+      }
+
       if (!websocket) return;
 
       websocket.onopen = null;

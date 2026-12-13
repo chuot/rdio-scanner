@@ -57,19 +57,27 @@ class FakeWebSocket {
 function setup(options = {}) {
     FakeWebSocket.instances = [];
     const scheduled = [];
+    const pending = new Map();
+    let nextTimerId = 1;
 
     const events = [];
     const socket = createAdminSocket({
         url: 'ws://localhost:3000/api/admin/config',
         token: 'jwt-1',
         WebSocketImpl: FakeWebSocket,
-        setTimeoutImpl: (callback, delay) => scheduled.push({ callback, delay }),
+        setTimeoutImpl: (callback, delay) => {
+            const id = nextTimerId++;
+            scheduled.push({ id, callback, delay });
+            pending.set(id, { callback, delay });
+            return id;
+        },
+        clearTimeoutImpl: (id) => pending.delete(id),
         ...options,
     });
 
     socket.subscribe((event) => events.push(event));
 
-    return { socket, events, scheduled };
+    return { socket, events, scheduled, pending };
 }
 
 describe('infrastructure/admin-socket — handshake', () => {
@@ -156,5 +164,22 @@ describe('infrastructure/admin-socket — close policy', () => {
 
         assert.equal(scheduled.length, 0);
         assert.equal(events.length, 0);
+    });
+
+    it('close() during a pending reconnect cancels it, so no socket reopens', () => {
+        const { socket, events, pending } = setup();
+
+        socket.connect();
+        FakeWebSocket.instances[0].open();
+        events.length = 0;
+
+        FakeWebSocket.instances[0].close(1006);
+        assert.equal(pending.size, 1);
+
+        socket.close();
+
+        assert.equal(pending.size, 0);
+        assert.equal(FakeWebSocket.instances.length, 1);
+        assert.deepEqual(events, []);
     });
 });
