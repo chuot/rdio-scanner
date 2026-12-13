@@ -1357,6 +1357,49 @@ func TestIngestCallAutoPopulatesSystemTalkgroupGroupAndTag(t *testing.T) {
 	}
 }
 
+// The label a recording names is the label the recording's source wrote, not the one the
+// administrator configured, so a system label differing from a stored system's only in case
+// files to that system: no second system is invented, and the call lands on the stored one.
+func TestIngestCallFilesACaseDifferingSystemLabelToTheStoredSystem(t *testing.T) {
+	fixture := newIngestFixture()
+
+	fixture.seedKnownSystem()
+
+	call := validIngestCall()
+	call.Meta.SystemLabel = "test system"
+	call.Meta.TalkgroupRef = 123
+
+	result, err := fixture.ingest(call)
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+
+	if result.Outcome != IngestCallAccepted {
+		t.Fatalf("outcome = %q, want %q", result.Outcome, IngestCallAccepted)
+	}
+
+	if len(fixture.systems.Stored) != 1 {
+		t.Fatalf("stored %d systems, want the case-differing label filed to the stored one: %+v",
+			len(fixture.systems.Stored), fixture.systems.Stored)
+	}
+
+	system := fixture.systems.Stored[0]
+
+	if system.SystemRef != 1 || system.Label != "Test System" {
+		t.Errorf("the stored system is %+v, want the one the seed installed", system)
+	}
+
+	if len(fixture.calls.Saved) != 1 || fixture.calls.Saved[0].System.SystemRef != 1 {
+		t.Errorf("the call is filed under %+v, want the stored system the label differs from only in case",
+			fixture.calls.Saved)
+	}
+
+	if got := fixture.configEntries(); len(got) != 0 {
+		t.Errorf("the configuration entries are %v, want nothing: a label the server already stores under a "+
+			"different case is not a new system", got)
+	}
+}
+
 func TestIngestCallUsesTheClaimedSystemReferenceRatherThanTheNextFreeOne(t *testing.T) {
 	fixture := newIngestFixture()
 

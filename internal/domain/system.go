@@ -18,6 +18,7 @@ package domain
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // System is a trunked radio system: the aggregate root that owns its talkgroups,
@@ -216,10 +217,13 @@ func (systems Systems) ByRef(ref uint) (System, bool) {
 	return System{}, false
 }
 
-// ByLabel finds a system by its label.
+// ByLabel finds a system by its label, ignoring case: a recording names its system the way
+// its source wrote it, not the way the administrator configured it, and a label differing
+// from a stored system's only in case is the same system. The first of two labels differing
+// only in case wins in list order.
 func (systems Systems) ByLabel(label string) (System, bool) {
 	for _, system := range systems {
-		if system.Label == label {
+		if strings.EqualFold(system.Label, label) {
 			return system, true
 		}
 	}

@@ -97,6 +97,25 @@ func TestSystemsLookupsAndNextRef(t *testing.T) {
 	}
 }
 
+// A recording names its system the way the recording's source wrote it, not the way the
+// administrator configured it, so the label match ignores case: a label differing from a
+// stored system's only in case is the same system, and when two stored labels differ only
+// in case from each other the first in list order wins.
+func TestSystemsByLabelIgnoresCase(t *testing.T) {
+	systems := Systems{
+		{ID: 1, SystemRef: 1, Label: "Gaston County Conventional"},
+		{ID: 2, SystemRef: 2, Label: "gaston county conventional"},
+	}
+
+	if system, ok := systems.ByLabel("GASTON COUNTY CONVENTIONAL"); !ok || system.ID != 1 {
+		t.Errorf("ByLabel(GASTON COUNTY CONVENTIONAL) = %+v, %v, want the system whose label differs only in case", system, ok)
+	}
+
+	if system, ok := systems.ByLabel("GASTON county conventional"); !ok || system.ID != 1 {
+		t.Errorf("ByLabel(GASTON county conventional) = %+v, %v, want the first of the two in list order", system, ok)
+	}
+}
+
 func TestSystemAddTalkgroupAndMergeUnitsAreIdempotent(t *testing.T) {
 	system := System{}
 
