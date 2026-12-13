@@ -1,0 +1,75 @@
+# Docker reads this file and not .containerignore, so the two carry the same
+# exclusions: the image copies go.mod, go.sum, cmd/, and internal/ and nothing
+# else, so everything below stays out of the build context. The heavy trees
+# weigh the build down without entering the image, and the image content is
+# what the Containerfile copies either way.
+
+# the image is built from the module, not from the repository
+.git
+Containerfile
+.containerignore
+.dockerignore
+docs/
+dist/
+data-dev/
+testdata/
+
+# the scratch a tool run drops at the repository root: throwaway builds, captured
+# output, and the deployments they leave behind. Nothing the image reads is in it.
+.work/
+
+# the build's own scratch: the ffmpeg source tarball, the container contexts it compiles in, the compiled
+# pairs it caches, and the pair and the proof the maintainer drops for a target this build compiles no
+# ffmpeg for. The server embeds the gzipped pair from
+# internal/infrastructure/ffmpeg/bundle/<target>/, which is copied; nothing the image runs with is in here.
+.build/
+
+# the client is built by `go run ./cmd/build client` before the image is built. The server embeds the
+# built bundles from internal/presentation/scanner/frontend/bundle/ and
+# internal/presentation/admin/frontend/bundle/, which are copied. The sources sit in the same folders as
+# the bundles they build, so the sources are excluded one by one and the bundle directories are left in.
+internal/presentation/node_modules
+internal/presentation/build.mjs
+internal/presentation/package.json
+internal/presentation/package-lock.json
+internal/presentation/tests
+internal/presentation/admin/frontend/application
+internal/presentation/admin/frontend/domain
+internal/presentation/admin/frontend/infrastructure
+internal/presentation/admin/frontend/presentation
+internal/presentation/admin/frontend/styles
+internal/presentation/admin/frontend/tests
+internal/presentation/admin/frontend/main.js
+internal/presentation/admin/frontend/index.html
+internal/presentation/admin/frontend/manifest.webmanifest
+internal/presentation/scanner/frontend/application
+internal/presentation/scanner/frontend/assets
+internal/presentation/scanner/frontend/domain
+internal/presentation/scanner/frontend/infrastructure
+internal/presentation/scanner/frontend/presentation
+internal/presentation/scanner/frontend/styles
+internal/presentation/scanner/frontend/tests
+internal/presentation/scanner/frontend/main.js
+internal/presentation/scanner/frontend/sw.js
+internal/presentation/scanner/frontend/index.html
+internal/presentation/scanner/frontend/manifest.webmanifest
+internal/presentation/common/frontend/application
+internal/presentation/common/frontend/assets
+internal/presentation/common/frontend/domain
+internal/presentation/common/frontend/infrastructure
+internal/presentation/common/frontend/presentation
+internal/presentation/common/frontend/styles
+internal/presentation/common/frontend/tests
+internal/presentation/common/frontend/favicon.ico
+
+# the state a server run from the repository root leaves behind
+/*.db
+/*.db-journal
+/*.crt
+/*.key
+/*.ini
+/*.json
+/*.sqlite
+/__debug_bin
+/autocert
+/rdio-scanner

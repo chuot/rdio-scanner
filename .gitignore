@@ -34,3 +34,8 @@ internal/presentation/node_modules
 # the ffmpeg and ffprobe binaries dropped at the repo root for local runs. The server embeds its
 # own copies, so these are scratch: deleting them costs a re-download and nothing else.
 /ffmpeg/
+
+# the scratch a tool run drops at the repository root: throwaway builds, captured output, and the
+# deployments they leave behind. Nothing the repository keeps is in here: deleting it costs a
+# rerun and nothing else.
+/.work/
