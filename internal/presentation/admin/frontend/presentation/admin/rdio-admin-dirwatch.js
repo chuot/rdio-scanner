@@ -237,7 +237,10 @@ class RdioAdminDirwatch extends HTMLElement {
       panel.append(this.fieldRow('Extension', 'The audio call extension to monitor without the period. Ex.: "mp3", "wav".', extensionField));
     }
 
-    if (['default', 'dsdplus'].includes(type)) {
+    // The trunk-recorder type joins for the System field alone: the row's system stands
+    // over the sidecar's short name, and a sidecar names no site or talkgroup, so the
+    // trunk-recorder row builds the System field and no Site or Talkgroup field.
+    if (['default', 'dsdplus', 'trunk-recorder'].includes(type)) {
       const systems = (sectionWorking('systems') ?? []).filter((system) => Number.isFinite(system.id) && system.id > 0);
       const system = systems.find((candidate) => candidate.id === row.systemId);
 
@@ -248,21 +251,25 @@ class RdioAdminDirwatch extends HTMLElement {
 
       panel.append(this.fieldRow('System', 'System to where the audio files should go.', systemField));
 
-      const sites = (system?.sites ?? []).filter((site) => Number.isFinite(site.id) && site.id > 0);
-      const siteField = this.selectField('Site', [['', ''], ...sites.map((site) => [String(site.id), site.label])], row.siteId, (value) => {
-        this.updateRow(index, { siteId: value === '' ? null : Number(value) });
-      });
-      view.fields.set('siteId', siteField);
+      // The site and talkgroup fields stay with the types whose files name them: a
+      // trunk-recorder sidecar carries no site or talkgroup for them to override.
+      if (type !== 'trunk-recorder') {
+        const sites = (system?.sites ?? []).filter((site) => Number.isFinite(site.id) && site.id > 0);
+        const siteField = this.selectField('Site', [['', ''], ...sites.map((site) => [String(site.id), site.label])], row.siteId, (value) => {
+          this.updateRow(index, { siteId: value === '' ? null : Number(value) });
+        });
+        view.fields.set('siteId', siteField);
 
-      panel.append(this.fieldRow('Site', 'Site to where the audio files should go.', siteField));
+        panel.append(this.fieldRow('Site', 'Site to where the audio files should go.', siteField));
 
-      const talkgroups = (system?.talkgroups ?? []).filter((talkgroup) => Number.isFinite(talkgroup.id) && talkgroup.id > 0);
-      const talkgroupField = this.selectField('Talkgroup', [['', ''], ...talkgroups.map((talkgroup) => [String(talkgroup.id), talkgroup.label])], row.talkgroupId, (value) => {
-        this.updateRow(index, { talkgroupId: value === '' ? null : Number(value) });
-      });
-      view.fields.set('talkgroupId', talkgroupField);
+        const talkgroups = (system?.talkgroups ?? []).filter((talkgroup) => Number.isFinite(talkgroup.id) && talkgroup.id > 0);
+        const talkgroupField = this.selectField('Talkgroup', [['', ''], ...talkgroups.map((talkgroup) => [String(talkgroup.id), talkgroup.label])], row.talkgroupId, (value) => {
+          this.updateRow(index, { talkgroupId: value === '' ? null : Number(value) });
+        });
+        view.fields.set('talkgroupId', talkgroupField);
 
-      panel.append(this.fieldRow('Talkgroup', 'Talkgroup to where the audio files should go.', talkgroupField));
+        panel.append(this.fieldRow('Talkgroup', 'Talkgroup to where the audio files should go.', talkgroupField));
+      }
     }
 
     if (type === 'default') {
