@@ -563,6 +563,50 @@ func TestExtractTrunkRecorderReadsThePairTheRecordingToolWrites(t *testing.T) {
 	}
 }
 
+// TestExtractTrunkRecorderFilesTheCallUnderTheWatchsSystemWhenItNamesOne: the system an
+// administrator selected for the watch is the operator's own claim on the directory, and it
+// wins over the short name the sidecar carries — the way the default path's watch claim
+// already wins over what the mask read. The ingest path resolves the identifier first, so
+// the label the sidecar names never decides where the call is filed.
+func TestExtractTrunkRecorderFilesTheCallUnderTheWatchsSystemWhenItNamesOne(t *testing.T) {
+	watch := domain.NewDirwatch()
+	watch.Kind = domain.DirwatchTypeTrunkRecorder
+	watch.SystemID = 1
+
+	directory := t.TempDir()
+
+	sidecar := filepath.Join(directory, "call.json")
+	audio := filepath.Join(directory, "call.wav")
+
+	if err := os.WriteFile(audio, recording, 0o644); err != nil {
+		t.Fatalf("writing the recording: %v", err)
+	}
+
+	if err := os.WriteFile(sidecar, []byte(`{
+		"short_name": "Harbour",
+		"talkgroup": 1514000,
+		"timestamp": 1791288000000
+	}`), 0o644); err != nil {
+		t.Fatalf("writing the sidecar: %v", err)
+	}
+
+	extracted, _, err := extractWith(t, newParsers(configuredSystems()), watch, sidecar)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+
+	if extracted.Call.Meta.SystemID != 1 {
+		t.Errorf("the call claims system id %d, want the one the watch names: the watch's own system wins over "+
+			"the short name the sidecar carries", extracted.Call.Meta.SystemID)
+	}
+
+	// The reading still reports the short name it read; the identifier claim is what settles
+	// the system, and the label stays a record of what the sidecar said.
+	if extracted.Call.Meta.SystemLabel != "Harbour" {
+		t.Errorf("the call claims the system label %q, want the short name the sidecar carries", extracted.Call.Meta.SystemLabel)
+	}
+}
+
 // TestExtractTrunkRecorderReadsTheCarriersAndRadiosTheSidecarNames covers the two lists a
 // trunk-recorder sidecar carries, in the names trunk-recorder writes.
 func TestExtractTrunkRecorderReadsTheCarriersAndRadiosTheSidecarNames(t *testing.T) {

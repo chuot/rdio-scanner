@@ -266,6 +266,13 @@ func (parsers *Parsers) extractTrunkRecorder(ctx context.Context, watch domain.D
 		return Extracted{}, false, err
 	}
 
+	// The watch's own system wins over what the sidecar named, the claim the default path
+	// makes for every recording in its directory. The identifier is the claim the ingest
+	// path reads first, so the sidecar's short name never decides where the call is filed.
+	if watch.SystemID > 0 {
+		call.Meta.SystemID = watch.SystemID
+	}
+
 	if err := call.IsValid(); err != nil {
 		return Extracted{}, false, err
 	}

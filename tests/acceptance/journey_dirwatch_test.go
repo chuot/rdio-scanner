@@ -19,9 +19,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -193,6 +195,99 @@ func seedWatches(t *testing.T, db *sql.DB, dsd, trunk string) {
 			query: `INSERT INTO "options" ("key", "value") VALUES ('audioConversion', '0')`,
 		},
 	)
+}
+
+// TestATrunkRecorderWatchFilesItsCallUnderTheSystemItNames: the system an administrator
+// selected for the watch is the operator's claim on the directory, and the call is filed
+// under it whatever short name the sidecar carries — the claim the default path has always
+// made, on the trunk-recorder path too. The negative case — a watch naming no system
+// resolving by the sidecar's label — is the run above, whose sidecar names its system and
+// is filed under it.
+func TestATrunkRecorderWatchFilesItsCallUnderTheSystemItNames(t *testing.T) {
+	srv := journeyServerIn(t, t.TempDir())
+
+	trunk := filepath.Join(srv.base, "trunk")
+
+	if err := os.MkdirAll(trunk, 0o755); err != nil {
+		t.Fatalf("preparing the watched directory %s: %v", trunk, err)
+	}
+
+	seedTrunkRecorderSystemClaim(t, srv.db, trunk)
+
+	if err := srv.server.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+
+	dropRecording(t, trunk, "call.wav", recording(2092))
+	dropRecording(t, trunk, "call.json", []byte(`{
+		"short_name": "System 4660",
+		"talkgroup": 1514000,
+		"timestamp": 1791288000000
+	}`))
+
+	if systemID := waitForStoredCallSystemID(t, srv.db); systemID != 1 {
+		t.Errorf("the call is filed under system %d, want the one the watch names: the watch's system wins over "+
+			"the short name the sidecar carries", systemID)
+	}
+
+	assertEveryServerLogEntry(t, srv.db)
+}
+
+// seedTrunkRecorderSystemClaim gives the journey its configuration: the two systems and the
+// talkgroup under each, so either can receive a call, and a trunk-recorder watch claiming the
+// first system while the recording it will receive names the second by its short name.
+func seedTrunkRecorderSystemClaim(t *testing.T, db *sql.DB, trunk string) {
+	t.Helper()
+
+	seed(t, db,
+		seedStatement{
+			query: `INSERT INTO "systems" ("systemId", "autoPopulate", "blacklists", "delay", "label", "led", "order", "systemRef", "type") VALUES (1, 0, '', 0, 'Grand Metro', '', 0, 10001, '')`,
+		},
+		seedStatement{
+			query: `INSERT INTO "systems" ("systemId", "autoPopulate", "blacklists", "delay", "label", "led", "order", "systemRef", "type") VALUES (2, 0, '', 0, 'System 4660', '', 0, 4660, '')`,
+		},
+		seedStatement{
+			query: `INSERT INTO "talkgroups" ("talkgroupId", "alert", "delay", "frequency", "label", "led", "name", "order", "systemId", "tagId", "talkgroupRef", "type") VALUES (1, '', 0, 0, 'Main', '', 'Dispatch 1', 0, 1, 9, 1514000, '')`,
+		},
+		seedStatement{
+			query: `INSERT INTO "talkgroups" ("talkgroupId", "alert", "delay", "frequency", "label", "led", "name", "order", "systemId", "tagId", "talkgroupRef", "type") VALUES (2, '', 0, 0, 'Dispatch', '', 'Talkgroup 1514000', 0, 2, 9, 1514000, '')`,
+		},
+		seedStatement{
+			query: `INSERT INTO "dirwatches" ("dirwatchId", "delay", "deleteAfter", "directory", "disabled", "extension", "frequency", "mask", "order", "siteId", "systemId", "talkgroupId", "type") VALUES (1, 2000, 1, ?, 0, '', 0, '', 1, 0, 1, 0, 'trunk-recorder')`,
+			args:  []any{trunk},
+		},
+		seedStatement{
+			query: `INSERT INTO "options" ("key", "value") VALUES ('audioConversion', '0')`,
+		},
+	)
+}
+
+// waitForStoredCallSystemID waits for the watched recording to be stored as a call and
+// reports the system it was filed under.
+func waitForStoredCallSystemID(t *testing.T, db *sql.DB) uint64 {
+	t.Helper()
+
+	deadline := time.Now().Add(20 * time.Second)
+
+	for {
+		var systemID uint64
+
+		err := db.QueryRow(`SELECT "systemId" FROM "calls"`).Scan(&systemID)
+
+		if err == nil {
+			return systemID
+		}
+
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("reading the stored call: %v", err)
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("the server never stored the watched recording as a call")
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // dsdRecordingName is a recording the way dsd+ names one: the clock first, then the talkgroup, then the
