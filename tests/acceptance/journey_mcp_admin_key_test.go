@@ -17,6 +17,8 @@ package acceptance
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -134,10 +136,8 @@ func theAccessCodeKeepsTheReadTier(t *testing.T, endpoint, code string) {
 		Name:      "search_logs",
 		Arguments: map[string]any{"limit": float64(5)},
 	})
-	if err == nil && !answered.IsError {
-		t.Fatal("a listener access code reached the administrator's capability: the access-code path " +
-			"was answered with the read-only tier it was always answered with")
-	}
+
+	theEscalationGuard(t, err, answered)
 }
 
 // carryingAccessCode is the transport that puts a listener access code on
@@ -155,4 +155,153 @@ func (transport accessCodeRoundTripper) RoundTrip(req *http.Request) (*http.Resp
 	sent.Header.Set("X-Access-Code", transport.code)
 
 	return http.DefaultTransport.RoundTrip(sent)
+}
+
+// theEscalationGuard judges the answer to the administrator's capability made
+// with a listener access code: the surface's refusal of the capability it does
+// not mount for the read tier is the one answer that passes. A success is the
+// escalation; every other answer fails the journey too, because none of them
+// proves the credential gate turned the caller away.
+func theEscalationGuard(t *testing.T, err error, answered *mcp.CallToolResult) {
+	t.Helper()
+
+	switch escalationVerdictOf(err, answered) {
+	case escalationEscalated:
+		t.Fatal("a listener access code reached the administrator's capability: the access-code path " +
+			"was answered with the read-only tier it was always answered with")
+	case escalationRefusedWrongReason:
+		if err != nil {
+			t.Fatalf("the surface answered the call for the wrong reason: %v", err)
+		}
+
+		t.Fatalf("the administrator's capability refused with the wrong reason: %q", theRefusalText(answered))
+	case escalationTransportFailed:
+		t.Fatalf("the call never came back from the surface, and the guard has nothing to judge: %v", err)
+	}
+}
+
+// escalationVerdict is what the escalation guard makes of the answer it was
+// handed.
+type escalationVerdict int
+
+const (
+	// escalationEscalated is a capability answered with a success: the access
+	// code reached the administrator's tier.
+	escalationEscalated escalationVerdict = iota
+
+	// escalationRefused is the surface's refusal of the capability it does
+	// not mount for the caller's tier: the one answer that passes.
+	escalationRefused
+
+	// escalationRefusedWrongReason is an answer that is not the surface's
+	// refusal of the unmounted capability.
+	escalationRefusedWrongReason
+
+	// escalationTransportFailed is a call that never came back from the
+	// surface at all.
+	escalationTransportFailed
+)
+
+// escalationVerdictOf is what the guard makes of the answer to the
+// administrator's capability made with a listener access code.
+func escalationVerdictOf(err error, answered *mcp.CallToolResult) escalationVerdict {
+	if err != nil {
+		if strings.Contains(err.Error(), theUnknownToolRefusal) {
+			return escalationRefused
+		}
+
+		if strings.HasPrefix(err.Error(), theSurfaceAnswer) {
+			return escalationRefusedWrongReason
+		}
+
+		return escalationTransportFailed
+	}
+
+	if !answered.IsError {
+		return escalationEscalated
+	}
+
+	return escalationRefusedWrongReason
+}
+
+// theUnknownToolRefusal is how the surface answers a capability it does not
+// mount for the caller's tier: the protocol's own unknown-tool error, naming
+// the capability. It is the one answer the escalation guard passes.
+const theUnknownToolRefusal = `unknown tool "search_logs"`
+
+// theSurfaceAnswer is the wrapping the SDK puts around the surface's protocol
+// errors: the method each error was answering. An error without it never came
+// back from the surface at all.
+const theSurfaceAnswer = `calling "tools/call": `
+
+// theRefusal is the protocol's own "this did not work" answer, built the way
+// the surface builds one.
+func theRefusal(reason string) *mcp.CallToolResult {
+	answered := &mcp.CallToolResult{}
+	answered.SetError(fmt.Errorf("%s", reason))
+
+	return answered
+}
+
+// theRefusalText is the text a refusal carries.
+func theRefusalText(answered *mcp.CallToolResult) string {
+	lines := []string{}
+
+	for _, content := range answered.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			lines = append(lines, text.Text)
+		}
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// TestTheEscalationGuardFailsOnAnythingButTheSpecificRefusal drives the
+// guard with a fake answering each way: the success, the surface's refusal of
+// the unmounted capability, refusals for the wrong reason, and a call that
+// never came back from the surface.
+func TestTheEscalationGuardFailsOnAnythingButTheSpecificRefusal(t *testing.T) {
+	probes := []struct {
+		name     string
+		err      error
+		answered *mcp.CallToolResult
+		want     escalationVerdict
+	}{
+		{
+			"a capability answered with a success",
+			nil,
+			&mcp.CallToolResult{},
+			escalationEscalated,
+		},
+		{
+			"the surface's refusal of the unmounted capability",
+			errors.New(theSurfaceAnswer + theUnknownToolRefusal),
+			nil,
+			escalationRefused,
+		},
+		{
+			"a refusal result for the wrong reason",
+			nil,
+			theRefusal("the tool is mounted and refuses on some other ground"),
+			escalationRefusedWrongReason,
+		},
+		{
+			"a protocol error for the wrong reason",
+			errors.New(theSurfaceAnswer + "internal error"),
+			nil,
+			escalationRefusedWrongReason,
+		},
+		{
+			"a call that never came back from the surface",
+			errors.New("connection refused"),
+			nil,
+			escalationTransportFailed,
+		},
+	}
+
+	for _, probe := range probes {
+		if verdict := escalationVerdictOf(probe.err, probe.answered); verdict != probe.want {
+			t.Errorf("%s read as %d, want %d", probe.name, verdict, probe.want)
+		}
+	}
 }
