@@ -18,13 +18,15 @@
  */
 
 // rdio-admin-tools: admin tools, not a config section: no section bar.
-// Imports make each affected section dirty, and each is saved
-// individually.
+// The CSV imports apply themselves: the click stores the imported rows, the
+// groups and tags they introduce, and the merged list through the endpoints
+// that already exist, and the snackbar names the outcome. The config import
+// still stages each section for its own save.
 
 import { getAdminContext } from '../../application/admin-context.js';
 import { ADMIN_CONFIG_SECTIONS } from '../../../../common/frontend/domain/config.js';
 import { migrateLegacyConfig } from '../../domain/config-legacy-keys.js';
-import { importTalkgroups, importUnits, parseCsv } from '../../domain/csv-import.js';
+import { parseCsv } from '../../domain/csv-import.js';
 import { version } from '../../../../common/frontend/infrastructure/version.js';
 import { sectionWorking, setSectionWorking } from './section-shell.js';
 import { passwordPanel } from './password-panel.js';
@@ -36,19 +38,6 @@ class RdioAdminTools extends HTMLElement {
     this.dataset.bound = '1';
 
     this.render();
-  }
-
-  currentConfig() {
-    return {
-      access: sectionWorking('access') ?? [],
-      apikeys: sectionWorking('apikeys') ?? [],
-      dirwatch: sectionWorking('dirwatch') ?? [],
-      downstreams: sectionWorking('downstreams') ?? [],
-      groups: sectionWorking('groups') ?? [],
-      options: sectionWorking('options') ?? {},
-      systems: sectionWorking('systems') ?? [],
-      tags: sectionWorking('tags') ?? [],
-    };
   }
 
   render() {
@@ -275,27 +264,41 @@ class RdioAdminTools extends HTMLElement {
       renderTable();
     });
 
-    importButton.addEventListener('click', () => {
+    importButton.addEventListener('click', async () => {
       const system = systems.find((s) => String(s.id) === systemId);
 
       if (!system || rows.length === 0) return;
 
-      const imported = kind === 'talkgroups'
-        ? importTalkgroups(this.currentConfig(), system, rows)
-        : importUnits(this.currentConfig(), system, rows);
+      // the click fires requests: the button stays dark while the apply runs.
+      importButton.disabled = true;
 
-      setSectionWorking('systems', imported.systems);
+      const { useCases } = getAdminContext();
 
-      if (kind === 'talkgroups') {
-        setSectionWorking('groups', imported.groups);
-        setSectionWorking('tags', imported.tags);
+      const result = await useCases.importCsv(kind, system.id, rows);
+
+      if (result.applied) {
+        rows = [];
+
+        renderTable();
+
+        showSnackbar(kind === 'talkgroups' ? 'Talkgroups imported and stored' : 'Units imported and stored');
+
+        return;
       }
 
-      rows = [];
+      // the rows stay for the retry: the stages match groups and tags by label,
+      // so a second click duplicates nothing.
+      importButton.disabled = rows.length === 0;
 
-      renderTable();
+      if (result.pending) {
+        showSnackbar(`Import refused — unsaved edits in ${result.pending.join(', ')}`);
+      } else {
+        const stored = result.stored.length > 0
+          ? ` — ${result.stored.join(' and ')} ${result.stored.length === 1 ? 'was' : 'were'} already stored`
+          : '';
 
-      showSnackbar(kind === 'talkgroups' ? 'Talkgroups imported — save the systems, groups and tags sections to apply' : 'Units imported — save the systems section to apply');
+        showSnackbar(`Import failed at the ${result.stage} stage${stored}`);
+      }
     });
 
     const top = document.createElement('div');
