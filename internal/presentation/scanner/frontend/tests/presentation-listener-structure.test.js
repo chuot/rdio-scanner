@@ -115,6 +115,37 @@ function regionName(el, region) {
 }
 
 describe('listener structure — the route into the page', () => {
+  // This reading claims the file's first context build, and must stay ahead
+  // of every reading that builds a shell: the context memoizes on its first
+  // build, and a reading arriving later would reuse a fragment-free build
+  // and read green without ever building at the fragment address.
+  it('builds its content region at a page address carrying a fragment', () => {
+    // the address a person arrives on when the skip link's target is on the
+    // address bar, fragment and all: the build must not leave the shell empty
+    // there — that is the blank page this reading holds shut.
+    const realHref = globalThis.window.location.href;
+
+    globalThis.window.location.href = 'http://localhost/#content';
+
+    let el = null;
+    let failure = null;
+
+    try {
+      el = shell();
+    } catch (error) {
+      failure = error;
+    } finally {
+      globalThis.window.location.href = realHref;
+    }
+
+    const main = el === null ? null : mainRegion(el);
+
+    assert.ok(main,
+      failure === null
+        ? 'the shell carries no content region for the listener to work in'
+        : `the build left the page blank and the shell carries no content region: ${failure}`);
+  });
+
   it('opens with a skip link before every control the page owns', () => {
     const first = bodyElements(readFileSync(INDEX_HTML, 'utf8'))[0];
 
@@ -148,6 +179,12 @@ describe('listener structure — the route into the page', () => {
 
     assert.ok(main, 'the listener works outside a main region');
     assert.equal(main.getAttribute('id'), target, `the skip link points at #${target}, and the content region is #${main.getAttribute('id') ?? 'nothing'}`);
+
+    // the landing a skip link makes moves focus to the region: a region
+    // that cannot take focus keeps the focus on the page body, and the
+    // keyboard starts its route over from the top.
+    assert.equal(main.getAttribute('tabindex'), '-1',
+      `the content region carries tabindex="${main.getAttribute('tabindex') ?? 'nothing'}", and the landing needs the region to take focus`);
   });
 });
 

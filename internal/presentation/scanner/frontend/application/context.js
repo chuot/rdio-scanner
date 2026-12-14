@@ -31,6 +31,14 @@ export function parseInstanceId(url) {
   return params.get('id') || 'default';
 }
 
+// The listening socket's address, built from the page's address. The fragment
+// comes off first, because the /reset rewrite below is end-anchored: an
+// address that still carries its fragment when the rewrite runs matches
+// nothing, and the /reset landing is silently lost.
+export function socketUrl(href) {
+  return href.replace(/#.*$/, '').replace(/^http/, 'ws').replace(/\/reset\/?$/, '/');
+}
+
 export function createAppContext({ location, localStorage, document }) {
   const instanceId = parseInstanceId(location.href);
 
@@ -43,7 +51,7 @@ export function createAppContext({ location, localStorage, document }) {
   }
 
   const socket = createListenerSocket({
-    url: location.href.replace(/^http/, 'ws').replace(/\/reset\/?$/, '/'),
+    url: socketUrl(location.href),
   });
 
   const audio = createAudioEngine({ documentImpl: document });
