@@ -594,10 +594,12 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
   // The Tools CSV import applies itself: the groups and tags the CSV introduces
   // go to their section endpoints first — the talkgroups reference them — then
   // the merged list, the rows the system holds plus the imported rows, goes to
-  // the target level's endpoint. A working copy holding unsaved edits that the
-  // import would overwrite refuses it: the merged list is built from what the
-  // server holds, and the re-seed after the save would discard the rest.
-  async function importCsv(kind, systemId, rows) {
+  // the target level's endpoint. The talkgroups style selects which columns the
+  // rows feed; the units import ignores it. A working copy holding unsaved
+  // edits that the import would overwrite refuses it: the merged list is built
+  // from what the server holds, and the re-seed after the save would discard
+  // the rest.
+  async function importCsv(kind, systemId, rows, style) {
     const level = kind === 'talkgroups' ? 'talkgroups' : 'units';
 
     const held = (slice) => {
@@ -620,7 +622,7 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
     const config = store.getState().config;
     const system = (config?.systems ?? []).find((s) => s.id === systemId);
 
-    const imported = kind === 'talkgroups' ? importTalkgroups(config, system, rows) : importUnits(config, system, rows);
+    const imported = kind === 'talkgroups' ? importTalkgroups(config, system, rows, style) : importUnits(config, system, rows);
 
     const stored = [];
 

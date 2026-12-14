@@ -164,6 +164,42 @@ test('the talkgroups import stores groups, then tags, then the merged talkgroups
   assert.equal(store.getState().config.tags.length, 2);
 });
 
+test('the talkgroups import under the trunk recorder style stores the mapped rows in one step', async () => {
+  const { store, api, useCases } = setup();
+
+  await useCases.loadConfig();
+
+  // columns: Decimal, Hex, Mode, Alpha Tag, Description, Tag, Category, Priority.
+  // The trunk recorder style reads the label from Alpha Tag and the description
+  // into the talkgroup's name; the group and the tag it introduces are new.
+  const rows = [
+    ['2345', '0925', 'FDMA', 'County Fire', 'County Fire Dispatch', 'Fire', 'Fire Dept', '7'],
+  ];
+
+  const result = await useCases.importCsv('talkgroups', 1, rows, 'trunk-recorder');
+
+  assert.deepEqual(result, { applied: true });
+
+  assert.deepEqual(api.calls, [
+    ['saveSection', 'groups', [{ id: 1, label: 'Dispatch' }, { id: 2, label: 'Fire Dept' }]],
+    ['saveSection', 'tags', [{ id: 2, label: 'Tag' }, { id: 3, label: 'Fire' }]],
+    [
+      'saveSubSection',
+      1,
+      'talkgroups',
+      [
+        { talkgroupRef: 2345, label: 'County Fire', name: 'County Fire Dispatch', groupIds: [2], tagId: 3 },
+        { id: 10, label: 'Ground', talkgroupRef: 1514, order: 5, groupIds: [1], tagId: 2 },
+      ],
+      null,
+    ],
+  ]);
+
+  // the imported row lands first, ahead of the stored one.
+  assert.equal(store.getState().config.systems[0].talkgroups.length, 2);
+  assert.equal(store.getState().config.systems[0].talkgroups[0].label, 'County Fire');
+});
+
 test('the units import stores the merged units in one step', async () => {
   const { store, api, useCases } = setup();
 

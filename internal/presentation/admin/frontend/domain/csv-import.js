@@ -32,36 +32,53 @@ function nextId(collection) {
   return (collection ?? []).reduce((prev, cur) => (typeof cur.id === 'number' && cur.id >= prev ? cur.id + 1 : prev), 1);
 }
 
+// the two talkgroups file layouts, in the source projects' own words: each
+// entry carries the style's id, its label, and the column positions of the
+// five fields the import reads — id, label, name, tag, group, in that order.
+// The first entry is the default, so a caller naming no style reads today's
+// radio reference layout.
+export const TALKGROUP_CSV_STYLES = [
+  { id: 'radio-reference', label: 'Radio Reference', columns: [0, 2, 4, 5, 6] },
+  { id: 'trunk-recorder', label: 'Trunk Recorder', columns: [0, 3, 4, 5, 6] },
+];
+
+function talkgroupColumns(styleId) {
+  return (TALKGROUP_CSV_STYLES.find((style) => style.id === styleId) ?? TALKGROUP_CSV_STYLES[0]).columns;
+}
+
 // imported talkgroups are prepended: the last CSV row lands first; missing groups
-// and tags get the next free id.
-export function importTalkgroups(config, system, rows) {
+// and tags get the next free id. The style picks which columns feed the five
+// fields; the rows stay raw until read here.
+export function importTalkgroups(config, system, rows, styleId) {
   const next = structuredClone(config);
   const target = next.systems.find((s) => s.id === system.id);
 
   next.groups = next.groups ?? [];
   next.tags = next.tags ?? [];
 
+  const [idCol, labelCol, nameCol, tagCol, groupCol] = talkgroupColumns(styleId);
+
   for (const row of rows) {
-    const group = row[6];
+    const group = row[groupCol];
     if (group && !next.groups.find((g) => g.label === group)) {
       next.groups.push({ id: nextId(next.groups), label: group });
     }
 
-    const tag = row[5];
+    const tag = row[tagCol];
     if (tag && !next.tags.find((t) => t.label === tag)) {
       next.tags.push({ id: nextId(next.tags), label: tag });
     }
   }
 
   for (const row of rows) {
-    const groupId = next.groups.find((g) => g.label === row[6])?.id;
-    const tagId = next.tags.find((t) => t.label === row[5])?.id;
+    const groupId = next.groups.find((g) => g.label === row[groupCol])?.id;
+    const tagId = next.tags.find((t) => t.label === row[tagCol])?.id;
 
     target.talkgroups = target.talkgroups ?? [];
     target.talkgroups.unshift({
-      talkgroupRef: +row[0],
-      label: row[2],
-      name: row[4],
+      talkgroupRef: +row[idCol],
+      label: row[labelCol],
+      name: row[nameCol],
       groupIds: groupId ? [groupId] : [],
       tagId,
     });
