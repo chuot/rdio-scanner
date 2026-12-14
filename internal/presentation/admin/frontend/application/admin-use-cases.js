@@ -594,11 +594,14 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
   // The Tools CSV import applies itself: the groups and tags the CSV introduces
   // go to their section endpoints first — the talkgroups reference them — then
   // the merged list, the rows the system holds plus the imported rows, goes to
-  // the target level's endpoint. The talkgroups style selects which columns the
-  // rows feed; the units import ignores it. A working copy holding unsaved
-  // edits that the import would overwrite refuses it: the merged list is built
-  // from what the server holds, and the re-seed after the save would discard
-  // the rest.
+  // the target level's endpoint. The merged list is built after those two saves,
+  // against the config their answers re-seeded: the server names the introduced
+  // rows, and its names run past deleted rows' ids, so the ids a client guesses
+  // from what it holds reference nothing the server stored. The talkgroups style
+  // selects which columns the rows feed; the units import ignores it. A working
+  // copy holding unsaved edits that the import would overwrite refuses it: the
+  // merged list is built from what the server holds, and the re-seed after the
+  // save would discard the rest.
   async function importCsv(kind, systemId, rows, style) {
     const level = kind === 'talkgroups' ? 'talkgroups' : 'units';
 
@@ -622,14 +625,21 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
     const config = store.getState().config;
     const system = (config?.systems ?? []).find((s) => s.id === systemId);
 
-    const imported = kind === 'talkgroups' ? importTalkgroups(config, system, rows, style) : importUnits(config, system, rows);
+    const planned = kind === 'talkgroups' ? importTalkgroups(config, system, rows, style) : importUnits(config, system, rows);
 
     const stored = [];
 
     if (kind === 'talkgroups') {
       for (const name of ['groups', 'tags']) {
         try {
-          updateSectionAndConfig(name, await api.saveSection(name, imported[name]));
+          // the rows the csv introduces go out without the id the client guessed:
+          // the server names them, and a guessed id that names a stored row would
+          // rewrite that row instead of inserting a new one.
+          const existing = new Set((config[name] ?? []).map((row) => row.label));
+
+          const payload = planned[name].map((row) => (existing.has(row.label) ? row : { ...row, id: 0 }));
+
+          updateSectionAndConfig(name, await api.saveSection(name, payload));
 
           stored.push(name);
         } catch {
@@ -639,7 +649,9 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
       }
     }
 
-    const merged = imported.systems.find((s) => s.id === systemId)[level];
+    const applied = kind === 'talkgroups' ? importTalkgroups(store.getState().config, system, rows, style) : planned;
+
+    const merged = applied.systems.find((s) => s.id === systemId)[level];
 
     try {
       // the level request names no blacklist: the stored text is left alone.

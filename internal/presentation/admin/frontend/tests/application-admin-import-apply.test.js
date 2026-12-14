@@ -54,7 +54,12 @@ function storedConfig() {
 
 // reject: the section or level names whose save rejects, standing in for the
 // server's 400/417 on that stage.
-function fakeApi({ reject = [] } = {}) {
+// config: the stored configuration the reads answer with.
+// seq: the ids the groups and tags tables assign next, standing in for the
+// server's counters. A counter runs past the rows a section still holds once
+// rows were deleted: the highest stored id and the next assigned id part ways,
+// and a client guessing from what it holds guesses wrong.
+function fakeApi({ reject = [], config = storedConfig(), seq = {} } = {}) {
   const calls = [];
 
   const denied = (name) => {
@@ -63,23 +68,52 @@ function fakeApi({ reject = [] } = {}) {
     throw new Error(`${name} rejected`);
   };
 
+  const guess = (rows) => rows.reduce((prev, row) => (typeof row.id === 'number' && row.id >= prev ? row.id + 1 : prev), 1);
+
+  const database = {
+    groups: { rows: structuredClone(config.groups ?? []), counter: seq.groups ?? guess(config.groups ?? []) },
+    tags: { rows: structuredClone(config.tags ?? []), counter: seq.tags ?? guess(config.tags ?? []) },
+  };
+
   return {
     calls,
 
     async getConfig() {
-      return { config: structuredClone(storedConfig()), docker: false, passwordNeedChange: false };
+      return { config: structuredClone(config), docker: false, passwordNeedChange: false };
     },
 
     async getAlerts() {
       return {};
     },
 
+    // the server's id rule: a row naming a stored id updates that row and keeps
+    // its id; a row the server does not know is inserted, and the table's
+    // counter names it — the counter never runs back to a deleted row's id.
+    // The answer is the section as stored, ids and all.
     async saveSection(section, value) {
       calls.push(['saveSection', section, structuredClone(value)]);
 
       denied(section);
 
-      return structuredClone(value);
+      const table = database[section];
+
+      if (!table) return structuredClone(value);
+
+      const stored = [];
+
+      for (const row of value) {
+        const match = table.rows.find((held) => held.id === row.id);
+
+        if (match) {
+          stored.push({ ...match, ...row, id: match.id });
+        } else {
+          stored.push({ ...row, id: table.counter++ });
+        }
+      }
+
+      table.rows = stored;
+
+      return structuredClone(stored);
     },
 
     async saveSubSection(systemId, level, value, blacklists) {
@@ -129,8 +163,11 @@ test('the talkgroups import stores groups, then tags, then the merged talkgroups
   assert.deepEqual(result, { applied: true });
 
   assert.deepEqual(api.calls, [
-    ['saveSection', 'groups', [{ id: 1, label: 'Dispatch' }, { id: 2, label: 'North' }]],
-    ['saveSection', 'tags', [{ id: 2, label: 'Tag' }, { id: 3, label: 'North' }]],
+    // the introduced rows go out without the id the client guessed; the server
+    // names them, and its names are none of the client's business until it reads
+    // them back.
+    ['saveSection', 'groups', [{ id: 1, label: 'Dispatch' }, { id: 0, label: 'North' }]],
+    ['saveSection', 'tags', [{ id: 2, label: 'Tag' }, { id: 0, label: 'North' }]],
     [
       'saveSubSection',
       1,
@@ -181,8 +218,9 @@ test('the talkgroups import under the trunk recorder style stores the mapped row
   assert.deepEqual(result, { applied: true });
 
   assert.deepEqual(api.calls, [
-    ['saveSection', 'groups', [{ id: 1, label: 'Dispatch' }, { id: 2, label: 'Fire Dept' }]],
-    ['saveSection', 'tags', [{ id: 2, label: 'Tag' }, { id: 3, label: 'Fire' }]],
+    // the introduced rows go out without a guessed id; the server names them.
+    ['saveSection', 'groups', [{ id: 1, label: 'Dispatch' }, { id: 0, label: 'Fire Dept' }]],
+    ['saveSection', 'tags', [{ id: 2, label: 'Tag' }, { id: 0, label: 'Fire' }]],
     [
       'saveSubSection',
       1,
@@ -198,6 +236,54 @@ test('the talkgroups import under the trunk recorder style stores the mapped row
   // the imported row lands first, ahead of the stored one.
   assert.equal(store.getState().config.systems[0].talkgroups.length, 2);
   assert.equal(store.getState().config.systems[0].talkgroups[0].label, 'County Fire');
+});
+
+test('the talkgroups import after deletions references the ids the server assigned, not the ones it guessed', async () => {
+  // every group and tag deleted, then a csv that introduces one group and one
+  // tag. The client's empty collections guess id 1 for both; the server's
+  // counters run past the deleted rows and assign 7 and 10. The guessed ids
+  // name nothing the server stored, so the merged rows must carry the assigned
+  // ones or the level save fails on the foreign keys.
+  const { store, api, useCases } = setup({
+    config: {
+      groups: [],
+      tags: [],
+      systems: [{ id: 1, label: 'SERAM', order: 1, sites: [], talkgroups: [], units: [] }],
+    },
+    seq: { groups: 7, tags: 10 },
+  });
+
+  await useCases.loadConfig();
+
+  // trunk recorder columns: Decimal, Hex, Mode, Alpha Tag, Description, Tag, Category, Priority.
+  const rows = [['60040', 'ea88', 'D', 'GENERAL', 'SERAM General', 'Fire Dispatch', 'Fire', '1']];
+
+  const result = await useCases.importCsv('talkgroups', 1, rows, 'trunk-recorder');
+
+  assert.deepEqual(result, { applied: true });
+
+  // the introduced rows go out without a guessed id; the server names them.
+  assert.deepEqual(api.calls[0], ['saveSection', 'groups', [{ id: 0, label: 'Fire' }]]);
+  assert.deepEqual(api.calls[1], ['saveSection', 'tags', [{ id: 0, label: 'Fire Dispatch' }]]);
+
+  // the merged row references the ids the server assigned, not the guessed ones.
+  assert.deepEqual(api.calls[2], [
+    'saveSubSection',
+    1,
+    'talkgroups',
+    [{ talkgroupRef: 60040, label: 'GENERAL', name: 'SERAM General', groupIds: [7], tagId: 10 }],
+    null,
+  ]);
+
+  // the re-seeded config holds the assigned ids, and the stored row agrees.
+  assert.deepEqual(store.getState().config.groups, [{ id: 7, label: 'Fire' }]);
+  assert.deepEqual(store.getState().config.tags, [{ id: 10, label: 'Fire Dispatch' }]);
+
+  const storedRow = store.getState().config.systems[0].talkgroups[0];
+
+  assert.equal(storedRow.talkgroupRef, 60040);
+  assert.deepEqual(storedRow.groupIds, [7]);
+  assert.equal(storedRow.tagId, 10);
 });
 
 test('the units import stores the merged units in one step', async () => {

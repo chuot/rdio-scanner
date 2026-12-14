@@ -40,14 +40,33 @@ const requests = [];
 
 let failUrl = null;
 
+// the groups and tags every test seeds: the server's id counters start one
+// past these, the way the tables name rows after the ids they hold.
+const seededGroups = [{ id: 1, label: 'Dispatch' }];
+const seededTags = [{ id: 2, label: 'Law' }];
+
+// the server names the rows it stores: a row submitted without an id is
+// inserted, and the table's counter — one past the ids the section holds —
+// names it; the answer is the section as stored. Every other request answers
+// with what it was sent.
+function storedAnswer(url, submitted) {
+  const seeded = url === '/api/admin/config/groups' ? seededGroups : url === '/api/admin/config/tags' ? seededTags : null;
+
+  if (!seeded || !Array.isArray(submitted)) return submitted;
+
+  let counter = seeded.reduce((prev, row) => (row.id >= prev ? row.id + 1 : prev), 1);
+
+  return submitted.map((row) => (row.id ? row : { ...row, id: counter++ }));
+}
+
 globalThis.fetch = async (url, options = {}) => {
   requests.push({ url, options });
 
   if (url === failUrl) return { ok: false, status: 400 };
 
-  const submitted = options.body ? JSON.parse(options.body) : undefined;
+  const answer = storedAnswer(url, options.body ? JSON.parse(options.body) : undefined);
 
-  return { ok: true, status: 200, json: async () => submitted };
+  return { ok: true, status: 200, json: async () => answer };
 };
 
 function systems() {
@@ -68,8 +87,8 @@ function systems() {
 function seed({ dirtyTalkgroups = false } = {}) {
   const { store } = getAdminContext();
 
-  const groups = [{ id: 1, label: 'Dispatch' }];
-  const tags = [{ id: 2, label: 'Law' }];
+  const groups = structuredClone(seededGroups);
+  const tags = structuredClone(seededTags);
   const config = {
     access: [],
     apikeys: [],
@@ -213,10 +232,11 @@ test('the talkgroups import stores the groups, the tags and the merged list in o
 
   const [groupsSave, tagsSave, talkgroupsSave] = sent();
 
+  // the introduced groups go out without an id; the server names them.
   assert.deepEqual(groupsSave.body, [
     { id: 1, label: 'Dispatch' },
-    { id: 2, label: 'Fire Ops' },
-    { id: 3, label: 'EMS Ops' },
+    { id: 0, label: 'Fire Ops' },
+    { id: 0, label: 'EMS Ops' },
   ], 'the groups request did not carry the stored groups plus the ones the CSV introduces');
 
   assert.deepEqual(tagsSave.body, [{ id: 2, label: 'Law' }], 'the tags request did not carry the tags the system holds');
@@ -491,15 +511,16 @@ test('the import click under the trunk recorder style stores the mapped rows in 
 
   const [groupsSave, tagsSave, talkgroupsSave] = sent();
 
+  // the introduced rows go out without an id; the server names them.
   assert.deepEqual(groupsSave.body, [
     { id: 1, label: 'Dispatch' },
-    { id: 2, label: 'Fire Ops' },
-    { id: 3, label: 'EMS Ops' },
+    { id: 0, label: 'Fire Ops' },
+    { id: 0, label: 'EMS Ops' },
   ], 'the groups request did not carry the stored groups plus the ones the trunk recorder file introduces');
 
   assert.deepEqual(tagsSave.body, [
     { id: 2, label: 'Law' },
-    { id: 3, label: 'Emergency' },
+    { id: 0, label: 'Emergency' },
   ], 'the tags request did not carry the stored tags plus the one the file introduces');
 
   assert.deepEqual(talkgroupsSave.body, [
