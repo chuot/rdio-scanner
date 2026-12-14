@@ -51,13 +51,13 @@ type ffmpegState struct {
 	sourceIsCached bool
 
 	// bundleIsCached is a cache entry this run may reuse: the gzipped pair its recipe keys, and beside
-	// that pair the licence text the run that compiled them wrote. The text is what says how those
-	// binaries were proved, so an entry holding the pair without it is not reusable. An entry whose
+	// that pair the notice the run that compiled them wrote. The notice is what says how those
+	// binaries were proved, so an entry holding the pair without one is not reusable. An entry whose
 	// notice sits at the name an older build wrote counts, because it names its proof; it is settled
-	// to this build's name as it is read. A notice written without the licence text this build embeds
-	// today is a stale record, so an entry holding one is not reusable either: the run composes a
-	// notice of its own over it. pairIsCached says separately that such a pair is there: the run that
-	// leaves it alone names what it found.
+	// to this build's name as it is read, and a notice of the old format — one opening with the
+	// licence text — is migrated on the way through. A notice of no shape this build knows is no
+	// proof, so an entry holding one is not reusable: the pair is compiled again. pairIsCached says
+	// separately that such a pair is there: the run that leaves it alone names what it found.
 	bundleIsCached bool
 	pairIsCached   bool
 
@@ -344,13 +344,23 @@ const ffmpegLicenceName = "FFMPEG.txt"
 // that entry settles it to ffmpegLicenceName.
 const theNoticeNameAnEarlierBuildWrote = "LICENCE.md"
 
-// The licence text every notice opens with is the pinned release's own
-// COPYING.LGPLv2.1, checked in verbatim under licences/ and embedded here,
-// because the paths that compose a notice — a cache hit, a supplied pair —
-// fetch no tarball and so have to carry the text inside the build tool.
+// The licence text is the pinned release's own COPYING.LGPLv2.1, checked in
+// verbatim under licences/ and embedded here, because the paths that carry it
+// fetch no tarball and so have to carry the text inside the build tool: the
+// ffmpeg entry of the generated licences file takes it byte for byte, the
+// cache entries a build of an earlier feature warmed open with it and are
+// recognised by it for migration, and the unpacked source the compile checks
+// is checked against it.
 //
 //go:embed licences/COPYING.LGPLv2.1
 var theLicenceTextTheArchiveCarries []byte
+
+// theOpenerOfANoticeThisBuildComposes is the line every notice this build
+// composes opens with: the provenance record, from its first line. A cache
+// entry's notice of this build's shape opens with it; the licence text no
+// longer opens a notice, it travels in the licences file the same archive
+// carries beside it.
+const theOpenerOfANoticeThisBuildComposes = "# The ffmpeg this server carries"
 
 // sourceName is the tarball the release is published as, and sourceDir is the directory it extracts
 // to. They are the same name with the suffix taken off, which is what ffmpeg's own releases are.
@@ -1033,55 +1043,89 @@ func adoptSuppliedFFmpeg(paths ffmpegPaths, target string, licence string) error
 	return nil
 }
 
-// aNoticeCarriesTheLicenceText says whether the notice at one path opens with the licence text this
-// build embeds today. The notice is the record of how its entry's pair was proved, and a record
-// written before the licence text joined it is a stale record: the entry that holds it is not
-// reusable, and the run composes a notice of its own over it. A notice that cannot be read carries
-// nothing this build can admit.
-func aNoticeCarriesTheLicenceText(path string) bool {
+// aNoticeOfAShapeThisBuildKnows says whether the notice at one path is of a
+// shape this build admits into a reuse: the old format, which opens with the
+// licence text a build of an earlier feature composed the notice under, or
+// the new format, which opens with the provenance record this build
+// composes. An old-format notice is migrated on the way through the reuse —
+// the head is stripped and the record beneath stands — and a notice of no
+// shape this build knows, or one that cannot be read, leaves the entry
+// naming no proof: the pair is compiled again.
+func aNoticeOfAShapeThisBuildKnows(path string) bool {
 	body, err := os.ReadFile(path)
 	if err != nil {
 		return false
 	}
 
-	return bytes.HasPrefix(body, theLicenceTextTheArchiveCarries)
+	return bytes.HasPrefix(body, theLicenceTextTheArchiveCarries) ||
+		bytes.HasPrefix(body, []byte(theOpenerOfANoticeThisBuildComposes))
 }
 
-// theLicenceInTheCache is the licence text the run that compiled one cache entry's pair wrote beside
-// those binaries. It is the only thing in the entry that says how they were proved, so an entry
-// without it is named and refused: the run that reuses binaries cannot compose a statement about a
-// compile it did not see.
+// theLicenceInTheCache is the notice the run that reuses one cache entry's
+// pair publishes: the record the entry holds beside those binaries, of a
+// shape this build knows. It is the only thing in the entry that says how
+// they were proved, so an entry without one is named and refused: the run
+// that reuses binaries cannot compose a statement about a compile it did not
+// see.
 //
-// An entry warmed by a build that kept the text under the older name is read the same way, and the
-// text is settled into the entry as it is read: written under the name this build writes and taken
-// out from the name it was read at, so the entry a later run looks in holds one notice, under the one
-// name. Only the entry this run reuses is settled, and the bytes travel unchanged.
+// An entry warmed before the licence text left the notice holds the old
+// format: the licence head, and the run's own record beneath. The pair is
+// sound and the record is this build's own — only the shape is old — so the
+// entry is migrated on reuse: the head is stripped byte for byte, and the
+// record beneath is what the entry holds and the release publishes. A notice
+// of no shape this build knows is refused the way an entry with no notice is:
+// nothing there says how the pair was proved.
+//
+// An entry an earlier build kept the notice under the older name is read the
+// same way, and settled into the entry as it is read: written under the name
+// this build writes and taken out from the name it was read at, so the entry
+// a later run looks in holds one notice, under the one name. Only the entry
+// this run reuses is settled, and an entry already holding this build's
+// shape under this build's name is left exactly as it stands: the bytes
+// travel unchanged.
 func theLicenceInTheCache(paths ffmpegPaths, target string) (string, error) {
-	body, err := os.ReadFile(filepath.Join(paths.cached, ffmpegLicenceName))
-	if err == nil {
+	settled := filepath.Join(paths.cached, ffmpegLicenceName)
+	older := filepath.Join(paths.cached, theNoticeNameAnEarlierBuildWrote)
+
+	body, err := os.ReadFile(settled)
+
+	if err != nil && !os.IsNotExist(err) {
+		return "", fmt.Errorf("the licence text in %s cannot be read: %w", paths.cached, err)
+	}
+
+	underTheOlderName := os.IsNotExist(err)
+
+	if underTheOlderName {
+		body, err = os.ReadFile(older)
+		if errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("the cache entry %s holds the ffmpeg pair for %s with no licence text beside it: nothing there says how those binaries were proved, and this run did not compile them", paths.cached, target)
+		}
+		if err != nil {
+			return "", fmt.Errorf("the licence text in %s cannot be read: %w", paths.cached, err)
+		}
+	}
+
+	migratesTheEntry := false
+
+	if bytes.HasPrefix(body, theLicenceTextTheArchiveCarries) {
+		// The old format's head, stripped byte for byte: the record beneath
+		// is the run's own, and it stands.
+		body = body[len(theLicenceTextTheArchiveCarries):]
+
+		migratesTheEntry = true
+	} else if !bytes.HasPrefix(body, []byte(theOpenerOfANoticeThisBuildComposes)) {
+		return "", fmt.Errorf("the cache entry %s holds the ffmpeg pair for %s with a notice of no shape this build knows: nothing there says how those binaries were proved, and this run did not compile them", paths.cached, target)
+	}
+
+	if !underTheOlderName && !migratesTheEntry {
 		return string(body), nil
 	}
-
-	if !os.IsNotExist(err) {
-		return "", fmt.Errorf("the licence text in %s cannot be read: %w", paths.cached, err)
-	}
-
-	body, err = os.ReadFile(filepath.Join(paths.cached, theNoticeNameAnEarlierBuildWrote))
-	if errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("the cache entry %s holds the ffmpeg pair for %s with no licence text beside it: nothing there says how those binaries were proved, and this run did not compile them", paths.cached, target)
-	}
-
-	if err != nil {
-		return "", fmt.Errorf("the licence text in %s cannot be read: %w", paths.cached, err)
-	}
-
-	settled := filepath.Join(paths.cached, ffmpegLicenceName)
 
 	if err := os.WriteFile(settled, body, 0o644); err != nil {
 		return "", fmt.Errorf("the build cannot settle the licence text in %s to %s: %w", paths.cached, settled, err)
 	}
 
-	if err := os.Remove(filepath.Join(paths.cached, theNoticeNameAnEarlierBuildWrote)); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(older); err != nil && !os.IsNotExist(err) {
 		return "", fmt.Errorf("the build cannot take the licence text it settled out of %s: %w", paths.cached, err)
 	}
 
@@ -1454,17 +1498,19 @@ func (t tool) runFFmpeg(o options, stdout io.Writer) (bool, error) {
 	record, covered := manifest.Targets[target]
 
 	// The pair and the proof of the pair are looked for together, and the entry is reusable only when
-	// the run that compiled them left its own licence text beside them, opening with the licence text
-	// this build embeds today. An entry warmed by a build that kept that text under the older name is
-	// such an entry: it names its proof, only at a name this build no longer writes, and the run that
-	// reuses it settles the notice as it reads it. A notice written without the licence text at its
-	// head is a stale record: the entry that holds one is not reusable, and the pair is compiled again.
+	// the notice beside them is of a shape this build knows: the new format, opening with the
+	// provenance record this build composes, reused as it stands, or the old format a build of an
+	// earlier feature left, opening with the licence text, migrated on the way through the reuse. An
+	// entry an earlier build kept the notice under the older name is such an entry: it names its
+	// proof, only at a name this build no longer writes, and the run that reuses it settles the
+	// notice as it reads it. A notice of no known shape names no proof: the entry that holds one is
+	// not reusable, and the pair is compiled again.
 	pairIsCached := covered &&
 		aFileIsThere(paths.cachedProgram(bundle.FFmpegArchive)) &&
 		aFileIsThere(paths.cachedProgram(bundle.FFprobeArchive))
 
-	noticeIsCached := aNoticeCarriesTheLicenceText(filepath.Join(paths.cached, ffmpegLicenceName)) ||
-		aNoticeCarriesTheLicenceText(filepath.Join(paths.cached, theNoticeNameAnEarlierBuildWrote))
+	noticeIsCached := aNoticeOfAShapeThisBuildKnows(filepath.Join(paths.cached, ffmpegLicenceName)) ||
+		aNoticeOfAShapeThisBuildKnows(filepath.Join(paths.cached, theNoticeNameAnEarlierBuildWrote))
 
 	licenceIsCached := pairIsCached && noticeIsCached
 
@@ -1700,8 +1746,9 @@ func (t tool) runFFmpegOnHost(plan ffmpegPlan, manifest bundle.Manifest, target 
 	}
 
 	// The cache entry holds the binaries this machine's own run produced, and
-	// the licence text that run wrote is in the entry beside them: the archive
-	// carries the words the run said, not words this run composes.
+	// the notice that run left beside them: the archive carries the words the
+	// run said, not words this run composes. An old-format notice is migrated
+	// on the way through, as it is on the container route.
 	licence, err := theLicenceInTheCache(plan.Paths, target)
 	if err != nil {
 		return false, err
@@ -1992,19 +2039,20 @@ func writeBundleEntry(path string, body []byte) error {
 }
 
 // ffmpegLicence is what a release archive carries about the ffmpeg inside
-// it: the licence, the release it was compiled from, and the exact
-// recipe, written from the manifest rather than a document somebody
-// updates, beside the toolchain, its digests, and the proof it describes.
+// it: the record of the release it was compiled from and the exact recipe,
+// written from the manifest rather than a document somebody updates, beside
+// the toolchain, its digests, and the proof it describes. The licence text
+// is not part of it: it travels in the licences file the same archive
+// carries beside this notice.
 func ffmpegLicence(manifest bundle.Manifest, target string) string {
 	var text strings.Builder
 
-	// The notice opens with the licence text itself, byte for byte as the
-	// pinned release carries it, and the provenance notice follows below it.
-	text.Write(theLicenceTextTheArchiveCarries)
-
+	// The notice opens with the provenance record: the licence text no longer
+	// opens it, it travels in the licences file the same archive carries
+	// beside this notice.
 	record, pinned := manifest.Targets[target]
 
-	text.WriteString("# The ffmpeg this server carries\n\n")
+	text.WriteString(theOpenerOfANoticeThisBuildComposes + "\n\n")
 	text.WriteString(fmt.Sprintf(
 		"This build of rdio-scanner carries ffmpeg %s and ffprobe %s inside its own binary, compiled\nfrom source for %s. It converts audio with nothing installed on the host.\n\n",
 		manifest.FFmpeg, manifest.FFmpeg, target,
@@ -2021,7 +2069,7 @@ func ffmpegLicence(manifest bundle.Manifest, target string) string {
 		))
 	}
 
-	text.WriteString("ffmpeg is free software, copyright the FFmpeg developers. This binary is used under the GNU\nLesser General Public License version 2.1 or later, and was configured without --enable-gpl\nand without --enable-nonfree, so it carries no GPL or otherwise restricted component. The\nlicence text is at https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html\n\n")
+	text.WriteString("ffmpeg is free software, copyright the FFmpeg developers. This binary is used under the GNU\nLesser General Public License version 2.1 or later, and was configured without --enable-gpl\nand without --enable-nonfree, so it carries no GPL or otherwise restricted component.\nThe licence text travels in LICENSES.txt in the release archive, and at\nhttps://www.gnu.org/licenses/old-licenses/lgpl-2.1.html\n\n")
 
 	text.WriteString("The source it was compiled from:\n\n")
 	text.WriteString(fmt.Sprintf("    %s\n    sha256 %s\n\n", manifest.Source.URL, manifest.Source.SHA256))
@@ -2209,22 +2257,21 @@ func theRecipeCarries(recipe []string, flag string) bool {
 func suppliedFFMpegLicence(manifest bundle.Manifest, target string, run theRunOfTheBinaries) string {
 	var text strings.Builder
 
-	// The notice opens with the licence text itself, byte for byte as the
-	// pinned release carries it, and the provenance notice follows below it.
-	text.Write(theLicenceTextTheArchiveCarries)
-
+	// The notice opens with the provenance record: the licence text no longer
+	// opens it, it travels in the licences file the same archive carries
+	// beside this notice.
 	host := run.Host
 	if host == "" {
 		host = "the machine that compiled them"
 	}
 
-	text.WriteString("# The ffmpeg this server carries\n\n")
+	text.WriteString(theOpenerOfANoticeThisBuildComposes + "\n\n")
 	text.WriteString(fmt.Sprintf(
 		"This build of rdio-scanner carries ffmpeg %s and ffprobe %s inside its own binary, compiled for %s\non the machine that runs that machine code. It converts audio with nothing installed on the host.\n\n",
 		manifest.FFmpeg, manifest.FFmpeg, target,
 	))
 
-	text.WriteString("ffmpeg is free software, copyright the FFmpeg developers. This binary is used under the GNU\nLesser General Public License version 2.1 or later, and was configured without --enable-gpl\nand without --enable-nonfree, so it carries no GPL or otherwise restricted component. The\nlicence text is at https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html\n\n")
+	text.WriteString("ffmpeg is free software, copyright the FFmpeg developers. This binary is used under the GNU\nLesser General Public License version 2.1 or later, and was configured without --enable-gpl\nand without --enable-nonfree, so it carries no GPL or otherwise restricted component.\nThe licence text travels in LICENSES.txt in the release archive, and at\nhttps://www.gnu.org/licenses/old-licenses/lgpl-2.1.html\n\n")
 
 	text.WriteString("The source it was compiled from:\n\n")
 	text.WriteString(fmt.Sprintf("    %s\n    sha256 %s\n\n", manifest.Source.URL, manifest.Source.SHA256))
