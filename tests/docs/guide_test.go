@@ -1626,7 +1626,7 @@ func TestTheGuideNamesTheFilesAReleaseArchiveUnpacksBesideTheProgram(t *testing.
 		}
 	}
 
-	for _, want := range []string{"rdio-scanner", "admin-guide.html", "user-guide.html", "FFMPEG.txt"} {
+	for _, want := range []string{"rdio-scanner", "admin-guide.html", "user-guide.html", "LICENSES.txt", "FFMPEG.txt"} {
 		if !slices.Contains(named, want) {
 			t.Errorf("the installation section never names %q as a whole file beside the program: it names %v", want, named)
 		}
