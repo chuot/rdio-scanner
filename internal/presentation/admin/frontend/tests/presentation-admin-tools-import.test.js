@@ -116,6 +116,13 @@ const TALKGROUPS_CSV = [
   '3002,460.0938,EMS Ground,300,EMS Ground,Law,EMS Ops',
 ].join('\n');
 
+// the trunk recorder columns: 0 Decimal, 1 Hex, 2 Mode, 3 Alpha Tag,
+// 4 Description, 5 Tag, 6 Category, 7 Priority
+const TRUNK_RECORDER_CSV = [
+  '3001,0BBB,FDMA,Fire Ground,Fire Ground Comms,Law,Fire Ops,1',
+  '3002,0BBE,FDMA,EMS Ground,EMS Ground Comms,Emergency,EMS Ops,2',
+].join('\n');
+
 function toolsPanel() {
   const el = new (customElements.get('rdio-admin-tools'))();
 
@@ -157,6 +164,22 @@ function sent() {
     route: `${entry.options.method} ${entry.url}`,
     body: entry.options.body ? JSON.parse(entry.options.body) : undefined,
   }));
+}
+
+// the style selector on a panel: the rdio-select whose options name the styles
+function styleSelect(panel) {
+  return findAll(panel, (node) => node.tag === 'rdio-select' && (node.getAttribute('options') ?? '').includes('trunk-recorder'))[0];
+}
+
+// the preview's five field cells, row by row
+function previewRows(panel) {
+  return findAll(panel, (node) => node.tag === 'tr')
+    .slice(1)
+    .map((tr) => findAll(tr, (node) => node.tag === 'td').slice(0, 5).map((td) => td.textContent));
+}
+
+function caption(panel) {
+  return findAll(panel, (node) => node.tag === 'p' && node.className?.split(/\s+/).includes('caption'))[0]?.textContent ?? '';
 }
 
 // the happy path: the click stores, the snackbar says the rows are stored and
@@ -314,4 +337,174 @@ test('a rejected stage stops the import, and the snackbar names the stage and wh
   assert.match(message, /unable|failed/i, `the import did not say it failed, it said "${message}"`);
   assert.ok(message.includes('tags'), `the failure did not name the stage that failed, it said "${message}"`);
   assert.ok(message.includes('groups'), `the failure did not say what was already stored, it said "${message}"`);
+});
+
+// the selector: both styles offered, radio reference pre-selected, both selects
+// on the row named, and the units panel offering no style
+test('the talkgroups panel offers the csv style with radio reference pre-selected, names both selects, and the units panel offers none', () => {
+  seed();
+
+  const el = toolsPanel();
+
+  const talkgroups = panelOwning(el, 'Import talkgroups');
+
+  const selects = findAll(talkgroups, (node) => node.tag === 'rdio-select');
+
+  assert.equal(selects.length, 2, 'the talkgroups panel does not offer a style selector beside the system picker');
+
+  const style = styleSelect(talkgroups);
+
+  assert.ok(style, 'the talkgroups panel offers no csv style selector');
+
+  assert.deepEqual(
+    JSON.parse(style.getAttribute('options')),
+    [
+      ['radio-reference', 'Radio Reference'],
+      ['trunk-recorder', 'Trunk Recorder'],
+    ],
+    'the style selector does not offer both styles, radio reference first',
+  );
+
+  assert.equal(style.getAttribute('value'), 'radio-reference', 'the style selector does not pre-select radio reference');
+
+  for (const node of selects) {
+    assert.ok((node.getAttribute('aria-label') ?? '').length > 0, 'a select on the talkgroups row carries no accessible name');
+  }
+
+  const units = panelOwning(el, 'Import units');
+
+  assert.equal(findAll(units, (node) => node.tag === 'rdio-select').length, 1, 'the units panel offers a style selector');
+});
+
+// the preview follows the selected style: the same file reads its label from a
+// different column under each, and the caption names the style in force
+test('the preview and the caption follow the selected style', async () => {
+  seed();
+
+  const el = toolsPanel();
+
+  const panel = panelOwning(el, 'Import talkgroups');
+
+  pickCsv(panel, TRUNK_RECORDER_CSV);
+
+  await settled();
+
+  assert.deepEqual(
+    previewRows(panel)[0],
+    ['3001', 'FDMA', 'Fire Ground Comms', 'Law', 'Fire Ops'],
+    'the preview did not read the picked file through the radio reference columns',
+  );
+
+  assert.match(caption(panel), /radio reference/i, `the caption did not name the style in force, it said "${caption(panel)}"`);
+
+  assert.ok(
+    caption(panel).includes('Decimal, Hex, Alpha Tag, Mode, Description, Tag, Category'),
+    `the caption did not state the radio reference columns, it said "${caption(panel)}"`,
+  );
+
+  const style = styleSelect(panel);
+
+  assert.ok(style, 'the talkgroups panel offers no csv style selector');
+
+  style.dispatchEvent(new CustomEvent('change', { detail: 'trunk-recorder' }));
+
+  assert.deepEqual(
+    previewRows(panel)[0],
+    ['3001', 'Fire Ground', 'Fire Ground Comms', 'Law', 'Fire Ops'],
+    'the preview did not re-read the file through the trunk recorder columns',
+  );
+
+  assert.match(caption(panel), /trunk recorder/i, `the caption did not follow the style, it said "${caption(panel)}"`);
+
+  assert.ok(
+    caption(panel).includes('Decimal, Hex, Mode, Alpha Tag, Description, Tag, Category, Priority'),
+    `the caption did not state the trunk recorder columns, it said "${caption(panel)}"`,
+  );
+});
+
+// the rows stay raw across a style change: a removed row stays removed
+test('a removed row stays removed when the style changes', async () => {
+  seed();
+
+  const el = toolsPanel();
+
+  const panel = panelOwning(el, 'Import talkgroups');
+
+  pickCsv(panel, TRUNK_RECORDER_CSV);
+
+  await settled();
+
+  const remove = findAll(panel, (node) => node.tag === 'button' && node.getAttribute('aria-label') === 'Remove row');
+
+  assert.equal(remove.length, 2, 'the preview did not render a remove control per row');
+
+  remove[1].click();
+
+  assert.equal(previewRows(panel).length, 1, 'the removed row stayed in the preview');
+
+  const style = styleSelect(panel);
+
+  assert.ok(style, 'the talkgroups panel offers no csv style selector');
+
+  style.dispatchEvent(new CustomEvent('change', { detail: 'trunk-recorder' }));
+
+  assert.equal(previewRows(panel).length, 1, 'the style change brought the removed row back');
+
+  assert.deepEqual(
+    previewRows(panel)[0],
+    ['3001', 'Fire Ground', 'Fire Ground Comms', 'Law', 'Fire Ops'],
+    'the kept row did not re-read through the trunk recorder columns',
+  );
+});
+
+// the click under the trunk recorder style stores the mapped rows: the groups
+// and tags the file introduces, then the merged list, through the endpoints
+test('the import click under the trunk recorder style stores the mapped rows in one click', async () => {
+  requests.length = 0;
+  failUrl = null;
+
+  seed();
+
+  const el = toolsPanel();
+
+  const panel = panelOwning(el, 'Import talkgroups');
+
+  pickCsv(panel, TRUNK_RECORDER_CSV);
+
+  await settled();
+
+  const style = styleSelect(panel);
+
+  assert.ok(style, 'the talkgroups panel offers no csv style selector');
+
+  style.dispatchEvent(new CustomEvent('change', { detail: 'trunk-recorder' }));
+
+  importButton(el, 'Import talkgroups').click();
+
+  await settled();
+
+  assert.deepEqual(sent().map((entry) => entry.route), [
+    'PUT /api/admin/config/groups',
+    'PUT /api/admin/config/tags',
+    'PUT /api/admin/config/systems/1/talkgroups',
+  ], 'the trunk recorder import did not store through the section and level endpoints, in that order');
+
+  const [groupsSave, tagsSave, talkgroupsSave] = sent();
+
+  assert.deepEqual(groupsSave.body, [
+    { id: 1, label: 'Dispatch' },
+    { id: 2, label: 'Fire Ops' },
+    { id: 3, label: 'EMS Ops' },
+  ], 'the groups request did not carry the stored groups plus the ones the trunk recorder file introduces');
+
+  assert.deepEqual(tagsSave.body, [
+    { id: 2, label: 'Law' },
+    { id: 3, label: 'Emergency' },
+  ], 'the tags request did not carry the stored tags plus the one the file introduces');
+
+  assert.deepEqual(talkgroupsSave.body, [
+    { talkgroupRef: 3002, label: 'EMS Ground', name: 'EMS Ground Comms', groupIds: [3], tagId: 3 },
+    { talkgroupRef: 3001, label: 'Fire Ground', name: 'Fire Ground Comms', groupIds: [2], tagId: 2 },
+    { id: 1, label: 'Dispatch 1', name: 'Dispatch 1', order: 1, groupIds: [1], tagId: 2 },
+  ], 'the talkgroups request did not carry the mapped rows: the alpha tag as label, the description as name');
 });

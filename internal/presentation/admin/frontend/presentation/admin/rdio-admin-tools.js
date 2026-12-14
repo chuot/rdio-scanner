@@ -20,17 +20,39 @@
 // rdio-admin-tools: admin tools, not a config section: no section bar.
 // The CSV imports apply themselves: the click stores the imported rows, the
 // groups and tags they introduce, and the merged list through the endpoints
-// that already exist, and the snackbar names the outcome. The config import
-// still stages each section for its own save.
+// that already exist, and the snackbar names the outcome. The talkgroups file
+// reads in either the Radio Reference or the Trunk Recorder layout, chosen
+// with the style selector; the units file has a single layout. The config
+// import still stages each section for its own save.
 
 import { getAdminContext } from '../../application/admin-context.js';
 import { ADMIN_CONFIG_SECTIONS } from '../../../../common/frontend/domain/config.js';
 import { migrateLegacyConfig } from '../../domain/config-legacy-keys.js';
-import { parseCsv } from '../../domain/csv-import.js';
+import { parseCsv, TALKGROUP_CSV_STYLES } from '../../domain/csv-import.js';
 import { version } from '../../../../common/frontend/infrastructure/version.js';
 import { sectionWorking, setSectionWorking } from './section-shell.js';
 import { passwordPanel } from './password-panel.js';
 import { showSnackbar } from '../../../../common/frontend/presentation/ui/primitives.js';
+
+// The caption states the style in force and lists the columns the file holds
+// under the names the source projects use; chapter 15 of the guide states the
+// same two lists.
+const TALKGROUP_CSV_SOURCE_COLUMNS = {
+  'radio-reference': 'Decimal, Hex, Alpha Tag, Mode, Description, Tag, Category',
+  'trunk-recorder': 'Decimal, Hex, Mode, Alpha Tag, Description, Tag, Category, Priority',
+};
+
+// the style the id names: an id the table does not hold falls back to the
+// default, the table's first entry.
+function talkgroupStyle(styleId) {
+  return TALKGROUP_CSV_STYLES.find((style) => style.id === styleId) ?? TALKGROUP_CSV_STYLES[0];
+}
+
+function talkgroupCaption(styleId) {
+  const style = talkgroupStyle(styleId);
+
+  return `Upload a talkgroups CSV file in the ${style.label} style (${TALKGROUP_CSV_SOURCE_COLUMNS[style.id]} columns). Missing groups and tags are created automatically.`;
+}
 
 class RdioAdminTools extends HTMLElement {
   connectedCallback() {
@@ -46,8 +68,8 @@ class RdioAdminTools extends HTMLElement {
 
     root.append(this.exportPanel());
     root.append(this.importPanel());
-    root.append(this.csvPanel('talkgroups', 'Import talkgroups', 'Upload a talkgroups CSV file (id, frequency, label, group, name, tag, description columns). Missing groups and tags are created automatically.'));
-    root.append(this.csvPanel('units', 'Import units', 'Upload a units CSV file (id, label columns).'));
+    root.append(this.csvPanel('talkgroups', 'Import talkgroups', talkgroupCaption));
+    root.append(this.csvPanel('units', 'Import units', () => 'Upload a units CSV file (id, label columns).'));
     root.append(passwordPanel());
 
     this.replaceChildren(root);
@@ -184,9 +206,36 @@ class RdioAdminTools extends HTMLElement {
   csvPanel(kind, title, caption) {
     const details = this.panel(title, kind === 'talkgroups' ? 'group_work' : 'directions_car');
 
+    // The talkgroups file reads in one of the style table's layouts: the
+    // selector picks the style in force, the caption and the preview follow
+    // it, and the import click names it. The units file has one layout and
+    // the units panel offers no style.
+    const talkgroups = kind === 'talkgroups';
+
+    let styleId = TALKGROUP_CSV_STYLES[0].id;
+
     const captionEl = document.createElement('p');
     captionEl.className = 'caption';
-    captionEl.textContent = caption;
+    captionEl.textContent = caption(styleId);
+
+    let styleSelect = null;
+
+    if (talkgroups) {
+      styleSelect = document.createElement('rdio-select');
+
+      styleSelect.setAttribute('options', JSON.stringify(TALKGROUP_CSV_STYLES.map((style) => [style.id, style.label])));
+      styleSelect.setAttribute('value', styleId);
+      styleSelect.setAttribute('aria-label', 'CSV style');
+
+      styleSelect.addEventListener('change', (ev) => {
+        if (typeof ev.detail !== 'string') return;
+
+        styleId = ev.detail;
+
+        captionEl.textContent = caption(styleId);
+        renderTable();
+      });
+    }
 
     // Target system: saved systems only (imported rows need a real id).
     const systemSelect = document.createElement('rdio-select');
@@ -194,6 +243,7 @@ class RdioAdminTools extends HTMLElement {
     const systems = (sectionWorking('systems') ?? []).filter((system) => typeof system.id === 'number' && system.id > 0);
 
     systemSelect.setAttribute('options', JSON.stringify(systems.map((system) => [String(system.id), system.label])));
+    systemSelect.setAttribute('aria-label', 'System');
 
     let systemId = systems[0] ? String(systems[0].id) : '';
 
@@ -225,10 +275,14 @@ class RdioAdminTools extends HTMLElement {
 
       table.replaceChildren(head);
 
+      // the rows stay raw: the style in force picks the columns the preview
+      // reads, so a style change re-reads the kept rows.
+      const columns = talkgroups ? talkgroupStyle(styleId).columns : [0, 1];
+
       for (const [rowIndex, row] of rows.entries()) {
         const tr = document.createElement('tr');
 
-        const cells = kind === 'talkgroups' ? [row[0], row[2], row[4], row[5], row[6]] : [row[0], row[1]];
+        const cells = columns.map((column) => row[column]);
 
         for (const cell of cells) {
           const td = document.createElement('td');
@@ -274,7 +328,7 @@ class RdioAdminTools extends HTMLElement {
 
       const { useCases } = getAdminContext();
 
-      const result = await useCases.importCsv(kind, system.id, rows);
+      const result = await useCases.importCsv(kind, system.id, rows, styleId);
 
       if (result.applied) {
         rows = [];
@@ -303,6 +357,9 @@ class RdioAdminTools extends HTMLElement {
 
     const top = document.createElement('div');
     top.className = 'row top';
+
+    if (talkgroups) top.append(styleSelect);
+
     top.append(systemSelect, picker.button, picker.name);
 
     const bottom = document.createElement('div');

@@ -138,7 +138,15 @@ test('the csv panels follow the row pattern with an action row', () => {
     const top = rows(panel, 'row top');
 
     assert.equal(top.length, 1, `${title} has no row.top`);
-    assert.equal(findAll(top[0], (node) => node.tag === 'rdio-select').length, 1, `${title} row.top has no system select`);
+
+    // the talkgroups row carries the system select and the csv style
+    // selector; the units row carries the system select alone
+    assert.equal(
+      findAll(top[0], (node) => node.tag === 'rdio-select').length,
+      title === 'Import talkgroups' ? 2 : 1,
+      `${title} row.top carries the wrong selects`,
+    );
+
     assert.equal(findAll(top[0], (node) => node.tag === 'button').length, 1, `${title} row.top has no choose-file button`);
     assert.equal(findAll(top[0], (node) => node.className === 'file-name').length, 1, `${title} row.top has no chosen-file caption`);
     assert.equal(findAll(panel, isFileInput).length, 1, `${title} panel has no file input`);
