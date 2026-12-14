@@ -438,6 +438,21 @@ func TestTheHeaderSaysTheFileCarriesEveryLicenceIncludingFfmpeg(t *testing.T) {
 	}
 }
 
+// the file opens with the licences this release is built with, and not with a
+// title narrowed to third parties: the file's own name is LICENSES.txt, and its
+// opening frames the whole release's licensing — the project's own licence and
+// where its text travels, the ffmpeg entry this file carries, the Go
+// distribution — before the third-party entries themselves.
+func TestTheFileOpensWithTheLicencesTitle(t *testing.T) {
+	rendered := theThirdPartyLicencesText(nil)
+
+	const title = "# The licences this release is built with\n"
+
+	if !strings.HasPrefix(rendered, title) {
+		t.Errorf("the file does not open with %q, it opens with %q", title, rendered[:min(len(rendered), 80)])
+	}
+}
+
 // the rendered file separates one entry from the next with a rule of 78 =
 // characters written before every entry's name-and-version header — the first
 // entry included, so the header block is separated from the entries too — and

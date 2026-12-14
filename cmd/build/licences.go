@@ -375,7 +375,7 @@ func theThirdPartyLicencesText(entries []licenceEntry) string {
 func theThirdPartyLicencesHeader(platforms int) string {
 	var text strings.Builder
 
-	text.WriteString("# The third-party licences this release is built with\n\n")
+	text.WriteString("# The licences this release is built with\n\n")
 
 	text.WriteString("Rdio Scanner is free software, distributed under the GNU General Public\n" +
 		"License, version 3. That licence's full text travels in the LICENSE file at the\n" +
