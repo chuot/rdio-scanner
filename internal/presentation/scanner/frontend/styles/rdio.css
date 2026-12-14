@@ -87,6 +87,14 @@
   clip-path: none;
 }
 
+/* The skip link's landing: the region takes the focus the link moves, and a
+ * landing is not a control — the browser's own ring around it would be a
+ * hairline the page wears nowhere else. The link's own focus representation,
+ * the link coming on screen, is the indicator this journey reads. */
+rdio-app main:focus-visible {
+  outline: 0;
+}
+
 /* ---------------------------------------------------------------------------
  * App shell (legacy rdio-scanner.component.scss :host + .panel)
  * ------------------------------------------------------------------------ */
