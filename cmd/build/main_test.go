@@ -630,7 +630,7 @@ func TestADistRunArchivesTheBinaryItCompiled(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary from an earlier build")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	tl, _, _ := fakeRun(released, "")
@@ -720,7 +720,7 @@ func TestTheSecondOfTwoReleaseRunsArchivesAProgramThatReportsItsOwnVersion(t *te
 
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	// A release is built from a commit, so everything these runs read is committed before
@@ -846,7 +846,7 @@ func TestASecondReleaseRunOfTheSameVersionRecordsNoServerStepAndStillWritesTheAr
 
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	for _, args := range [][]string{
@@ -1036,7 +1036,13 @@ func TestADistRunRefusesALicencesFileThatHasDriftedFromTheGraph(t *testing.T) {
 		t.Fatalf("exit code = %d, want 1: a release run asked to build with a drifted licences file", code)
 	}
 
-	for _, want := range []string{"THIRD-PARTY-LICENSES.txt", "drifted", theLicencesRunCommand} {
+	// the refusal opens with the file's name, LICENSES.txt and not the old
+	// name, whose suffix a Contains check cannot tell apart.
+	if !strings.Contains(errout.String(), "LICENSES.txt has drifted") || strings.Contains(errout.String(), "THIRD-PARTY") {
+		t.Errorf("the refusal %q does not name LICENSES.txt as the file that drifted, which is what the operator needs to fix it", errout.String())
+	}
+
+	for _, want := range []string{"drifted", theLicencesRunCommand} {
 		if !strings.Contains(errout.String(), want) {
 			t.Errorf("the refusal %q does not name %s, which is what the operator needs to fix it", errout.String(), want)
 		}
@@ -1430,7 +1436,7 @@ func TestAReleaseRunWritesTheSameArchivesWhicheverWayTheTargetsRan(t *testing.T)
 
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 
 	fixEveryFileTime(t, repo, time.Date(2026, 1, 2, 3, 4, 6, 0, time.Local))
 

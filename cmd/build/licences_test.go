@@ -17,12 +17,15 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+
+	"rdio-scanner/internal/infrastructure/ffmpeg/bundle"
 )
 
 // The third-party licences file is generated from the dependency graph the
@@ -361,7 +364,13 @@ func TestTheLicencesDriftRefusalNamesTheFileAndTheRegeneratingCommand(t *testing
 		t.Fatal("a checked-in file that is not the generated one owed no refusal")
 	}
 
-	for _, want := range []string{"THIRD-PARTY-LICENSES.txt", "drifted", theLicencesRunCommand} {
+	// the file named is LICENSES.txt and not the old name: the prefix check
+	// cannot be answered by THIRD-PARTY-LICENSES.txt, whose suffix matches.
+	if !strings.HasPrefix(err.Error(), "LICENSES.txt ") {
+		t.Errorf("the refusal %q does not open with the file it names", err)
+	}
+
+	for _, want := range []string{"drifted", theLicencesRunCommand} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q does not name %s", err, want)
 		}
@@ -369,6 +378,123 @@ func TestTheLicencesDriftRefusalNamesTheFileAndTheRegeneratingCommand(t *testing
 
 	if err := theLicencesDriftError([]byte("the generated file\n"), "the generated file\n"); err != nil {
 		t.Errorf("the generated file owed a refusal: %v", err)
+	}
+}
+
+// the list carries the ffmpeg the server binary embeds: named ffmpeg, at the
+// version the bundle manifest pins, with the licence text the build tool
+// embeds byte for byte — the pinned release's own COPYING.LGPLv2.1 — and the
+// copyright notice the FFmpeg sources carry.
+func TestTheLicencesListCarriesTheFfmpegEntry(t *testing.T) {
+	entries, err := thirdPartyLicences(theTestRepo())
+	if err != nil {
+		t.Fatalf("thirdPartyLicences: %v", err)
+	}
+
+	var ffmpeg *licenceEntry
+
+	for i := range entries {
+		if entries[i].name == "ffmpeg" {
+			ffmpeg = &entries[i]
+		}
+	}
+
+	if ffmpeg == nil {
+		t.Fatal("the list does not carry ffmpeg, the licence the server binary embeds")
+	}
+
+	if want := bundle.ReadManifest().FFmpeg; ffmpeg.version != want {
+		t.Errorf("the list carries ffmpeg at %s, the manifest pins %s", ffmpeg.version, want)
+	}
+
+	if want := string(theLicenceTextTheArchiveCarries); ffmpeg.text != want {
+		t.Error("the list does not carry the embedded licence text byte for byte")
+	}
+
+	if want := "Copyright (c) the FFmpeg developers"; ffmpeg.notice != want {
+		t.Errorf("the list carries the notice %q for ffmpeg, want %q", ffmpeg.notice, want)
+	}
+}
+
+// the file's header says it carries every licence the release depends on,
+// the ffmpeg one included, and points at FFMPEG.txt as the record of how the
+// embedded pair was built. It no longer says the ffmpeg licence travels in
+// FFMPEG.txt, nor that this file declines to repeat it.
+func TestTheHeaderSaysTheFileCarriesEveryLicenceIncludingFfmpeg(t *testing.T) {
+	header := theThirdPartyLicencesText(nil)
+
+	if !strings.Contains(header, "ffmpeg") {
+		t.Errorf("the header does not mention ffmpeg: %q", header)
+	}
+
+	if !strings.Contains(header, "FFMPEG.txt") {
+		t.Errorf("the header does not point at FFMPEG.txt as the build record: %q", header)
+	}
+
+	for _, gone := range []string{"travels in the FFMPEG.txt", "does not repeat it either"} {
+		if strings.Contains(header, gone) {
+			t.Errorf("the header still says %q, which the one-file layout reverses", gone)
+		}
+	}
+}
+
+// the rendered file separates one entry from the next with a rule of 78 =
+// characters written before every entry's name-and-version header — the first
+// entry included, so the header block is separated from the entries too — and
+// no rule closes the last entry.
+func TestTheRenderedFileSeparatesEveryEntryWithARule(t *testing.T) {
+	entries := []licenceEntry{
+		{name: "example.org/alpha", version: "v1.0.0", notice: "Copyright (c) Alpha", text: "the alpha licence text\n"},
+		{name: "example.org/beta", version: "v2.0.0", text: "the beta licence text"},
+	}
+
+	rendered := theThirdPartyLicencesText(entries)
+
+	rule := strings.Repeat("=", 78)
+
+	for _, entry := range entries {
+		header := "\n" + rule + "\n# " + entry.name + " " + entry.version + "\n"
+
+		if !strings.Contains(rendered, header) {
+			t.Errorf("the rendered file carries no %s rule before the %s entry's header", rule, entry.name)
+		}
+	}
+
+	if got := strings.Count(rendered, rule+"\n"); got != len(entries) {
+		t.Errorf("the rendered file carries %d rule lines, want %d — one before every entry and none closing the file", got, len(entries))
+	}
+
+	if !strings.HasSuffix(rendered, "the beta licence text\n") {
+		t.Errorf("the rendered file does not end with the last entry's text: %q", rendered[max(0, len(rendered)-40):])
+	}
+}
+
+// no file named THIRD-PARTY-LICENSES.txt remains anywhere in the tree: the
+// one licences file is LICENSES.txt, and the old name is gone.
+func TestTheTreeCarriesNoFileUnderTheOldName(t *testing.T) {
+	var found []string
+
+	err := filepath.WalkDir(theTestRepo(), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+
+		if d.Name() == "THIRD-PARTY-LICENSES.txt" {
+			found = append(found, path)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking the tree: %v", err)
+	}
+
+	if len(found) > 0 {
+		t.Errorf("the tree still carries %s under the old name: %s", "THIRD-PARTY-LICENSES.txt", strings.Join(found, ", "))
 	}
 }
 
