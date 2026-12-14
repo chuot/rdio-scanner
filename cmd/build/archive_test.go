@@ -68,7 +68,7 @@ func TestEveryArchiveEntryCarriesTheTimeOfTheFileItCarries(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary the run compiled")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	// five files, five distinct times, on even seconds,
@@ -83,7 +83,7 @@ func TestEveryArchiveEntryCarriesTheTimeOfTheFileItCarries(t *testing.T) {
 		{"rdio-scanner", program, time.Date(2026, 3, 4, 5, 6, 8, 0, time.Local)},
 		{"admin-guide.html", "docs/admin-guide.html", time.Date(2025, 1, 2, 3, 4, 6, 0, time.Local)},
 		{"user-guide.html", "docs/user-guide.html", time.Date(2025, 2, 3, 4, 5, 7, 0, time.Local)},
-		{"THIRD-PARTY-LICENSES.txt", "THIRD-PARTY-LICENSES.txt", time.Date(2023, 12, 21, 8, 9, 11, 0, time.Local)},
+		{"LICENSES.txt", "LICENSES.txt", time.Date(2023, 12, 21, 8, 9, 11, 0, time.Local)},
 		{"FFMPEG.txt", licence, time.Date(2024, 11, 22, 9, 10, 12, 0, time.Local)},
 	}
 
@@ -158,7 +158,7 @@ func TestTheArchiveCarriesTheProgramTheGuidesAndTheLicenceOfTheFfmpegItCarries(t
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	files, err := archiveFiles(repo, releaseTargets[4], defaultOutputPath(target))
@@ -172,7 +172,7 @@ func TestTheArchiveCarriesTheProgramTheGuidesAndTheLicenceOfTheFfmpegItCarries(t
 		"rdio-scanner",
 		"admin-guide.html",
 		"user-guide.html",
-		"THIRD-PARTY-LICENSES.txt",
+		"LICENSES.txt",
 		"FFMPEG.txt",
 	}
 
@@ -229,7 +229,7 @@ func TestTheArchiveCarriesTheCheckedInThirdPartyLicencesFile(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	files, err := archiveFiles(repo, releaseTargets[4], defaultOutputPath(target))
@@ -240,7 +240,7 @@ func TestTheArchiveCarriesTheCheckedInThirdPartyLicencesFile(t *testing.T) {
 	carried, found := "", false
 
 	for _, f := range files {
-		if f.name != "THIRD-PARTY-LICENSES.txt" {
+		if f.name != "LICENSES.txt" {
 			continue
 		}
 
@@ -253,12 +253,12 @@ func TestTheArchiveCarriesTheCheckedInThirdPartyLicencesFile(t *testing.T) {
 	}
 
 	if !found {
-		t.Fatalf("the archive carries no THIRD-PARTY-LICENSES.txt: %v", fileNames(files))
+		t.Fatalf("the archive carries no LICENSES.txt: %v", fileNames(files))
 	}
 
 	// the archive carries the bytes the tree holds, read from the repository
 	// root: the name carries no directory, and no tool rewrote them on the way in
-	onDisk, err := os.ReadFile(filepath.Join(repo, "THIRD-PARTY-LICENSES.txt"))
+	onDisk, err := os.ReadFile(filepath.Join(repo, "LICENSES.txt"))
 	if err != nil {
 		t.Fatalf("reading the checked-in file the tree holds: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestTheArchiveCarriesNoMarkdownFile(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeRepoFile(t, repo, "CHANGELOG.md", "the change log")
 	writeRepoFile(t, repo, "README.md", "the repository's front page")
 	writeRepoFile(t, repo, "COMPILING.md", "the compiling notes")
@@ -308,7 +308,7 @@ func TestTheArchiveCarriesTheBinaryTheRunWroteAndNotTheFileStandingAtThePathItRe
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary the run never compiled")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	// The binary the run wrote, at the path the run wrote to.
@@ -343,7 +343,7 @@ func TestTheGuidesInTheArchiveCarryEveryPictureInsideThemselves(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", guide)
 	writeRepoFile(t, repo, "docs/user-guide.html", listenerGuide)
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	files, err := archiveFiles(repo, releaseTargets[4], defaultOutputPath(target))
@@ -403,7 +403,7 @@ func TestTheGuidesInTheArchiveAreTheGuidesTheRepositoryHas(t *testing.T) {
 	}
 
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 
 	writeArchiveLicence(t, repo, target, "the ffmpeg licence")
 
@@ -451,7 +451,7 @@ func TestAGuideThatIsNotInTheTreeStopsTheRelease(t *testing.T) {
 			writeRepoFile(t, repo, name, "the guide the tree does hold")
 		}
 
-		writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+		writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 		writeArchiveLicence(t, repo, target, "the licence")
 
 		_, err := archiveFiles(repo, releaseTargets[4], defaultOutputPath(target))
@@ -479,10 +479,10 @@ func TestATreeWithoutTheLicencesFileStopsTheRelease(t *testing.T) {
 
 	_, err := archiveFiles(repo, releaseTargets[4], defaultOutputPath(target))
 	if err == nil {
-		t.Fatal("the release accepted an archive with no THIRD-PARTY-LICENSES.txt")
+		t.Fatal("the release accepted an archive with no LICENSES.txt")
 	}
 
-	if !strings.Contains(err.Error(), "THIRD-PARTY-LICENSES.txt") {
+	if !strings.Contains(err.Error(), "LICENSES.txt") {
 		t.Errorf("the failure %q does not name the licences file the release cannot carry", err.Error())
 	}
 }
@@ -498,7 +498,7 @@ func TestEveryReleaseTargetCarriesTheLicenceOfTheFfmpegItCarries(t *testing.T) {
 		writeArchiveSource(t, repo, target, "rdio-scanner"+programSuffix(target), "the binary")
 		writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 		writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-		writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+		writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 		writeArchiveLicence(t, repo, target, "the licence of the ffmpeg "+target+" carries")
 
 		files, err := archiveFiles(repo, tr, defaultOutputPath(tr.targetWord()))
@@ -550,7 +550,7 @@ func TestTheArchiveOfATargetWhoseFfmpegWasAdoptedCarriesWhatItsFfmpegIs(t *testi
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
 	writeRepoFile(t, repo, "docs/faq.md", "the FAQ")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, "macos-arm64", licence)
 
 	files, err := archiveFiles(repo, tr, defaultOutputPath(tr.targetWord()))
@@ -560,7 +560,7 @@ func TestTheArchiveOfATargetWhoseFfmpegWasAdoptedCarriesWhatItsFfmpegIs(t *testi
 
 	names := fileNames(files)
 
-	if strings.Join(names, " ") != strings.Join([]string{"rdio-scanner", "admin-guide.html", "user-guide.html", "THIRD-PARTY-LICENSES.txt", "FFMPEG.txt"}, " ") {
+	if strings.Join(names, " ") != strings.Join([]string{"rdio-scanner", "admin-guide.html", "user-guide.html", "LICENSES.txt", "FFMPEG.txt"}, " ") {
 		t.Fatalf("the archive carries %v, want the program, the two guides, the licences file and the licence", names)
 	}
 
@@ -609,7 +609,7 @@ func TestAMissingFfmpegLicenceStopsTheRelease(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 
 	_, err := archiveFiles(repo, releaseTargets[4], defaultOutputPath(target))
 	if err == nil {
@@ -636,7 +636,7 @@ func TestTheArchiveOfATargetTheFfmpegManifestHasNoRecordForCarriesNoNotice(t *te
 	writeArchiveSource(t, repo, word, "rdio-scanner"+programSuffix(word), "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, releaseTargets[4].targetWord(), "the licence of another target")
 
 	files, err := archiveFiles(repo, target, defaultOutputPath(word))
@@ -648,7 +648,7 @@ func TestTheArchiveOfATargetTheFfmpegManifestHasNoRecordForCarriesNoNotice(t *te
 		"rdio-scanner",
 		"admin-guide.html",
 		"user-guide.html",
-		"THIRD-PARTY-LICENSES.txt",
+		"LICENSES.txt",
 	}
 
 	if names := fileNames(files); strings.Join(names, " ") != strings.Join(want, " ") {
@@ -664,7 +664,7 @@ func TestTheWindowsArchiveCarriesTheProgramItsOperatingSystemRuns(t *testing.T) 
 	writeArchiveSource(t, repo, "windows-amd64", "rdio-scanner.exe", "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, "windows-amd64", "the licence")
 
 	files, err := archiveFiles(repo, releaseTargets[7], defaultOutputPath("windows-amd64"))
@@ -676,7 +676,7 @@ func TestTheWindowsArchiveCarriesTheProgramItsOperatingSystemRuns(t *testing.T) 
 		"rdio-scanner.exe",
 		"admin-guide.html",
 		"user-guide.html",
-		"THIRD-PARTY-LICENSES.txt",
+		"LICENSES.txt",
 		"FFMPEG.txt",
 	}
 
@@ -694,7 +694,7 @@ func TestTheBinaryInTheArchiveIsExecutable(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	files, err := archiveFiles(repo, releaseTargets[4], defaultOutputPath(target))
@@ -742,7 +742,7 @@ func TestTheArchiveIsAStandardZipFile(t *testing.T) {
 	writeArchiveSource(t, repo, target, "rdio-scanner", "the binary")
 	writeRepoFile(t, repo, "docs/admin-guide.html", "the guide")
 	writeRepoFile(t, repo, "docs/user-guide.html", "the guide for the listener")
-	writeRepoFile(t, repo, "THIRD-PARTY-LICENSES.txt", "the licences of every package the release is made with")
+	writeRepoFile(t, repo, "LICENSES.txt", "the licences of every package the release is made with")
 	writeArchiveLicence(t, repo, target, "the licence")
 
 	files, err := archiveFiles(repo, releaseTargets[4], defaultOutputPath(target))
@@ -795,7 +795,7 @@ func TestTheArchiveIsAStandardZipFile(t *testing.T) {
 		"rdio-scanner",
 		"admin-guide.html",
 		"user-guide.html",
-		"THIRD-PARTY-LICENSES.txt",
+		"LICENSES.txt",
 		"FFMPEG.txt",
 	}
 
