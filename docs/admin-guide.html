@@ -2958,15 +2958,18 @@ rm -f ${basename}.*</code></pre>
   <h3>Import talkgroups and units from CSV</h3>
 
   <p>
-    Talkgroup lists from other applications come in one system at a time: select the system, pick the CSV
-    file, and the section first shows the rows it intends to write.
+    Talkgroup lists from other applications come in one system at a time: select the system and the style
+    the file was exported in — the style list starts on Radio Reference — pick the CSV file, and the
+    section first shows the rows it intends to write. The caption above the controls names the columns
+    the style in force reads, and changing the style re-reads the preview before you import.
   </p>
 
   <table>
     <caption>The CSV imports</caption>
     <thead><tr><th scope="col">Import</th><th scope="col">Columns</th><th scope="col">Notes</th></tr></thead>
     <tbody>
-      <tr><td>Import talkgroups</td><td><code>id</code>, <code>frequency</code>, <code>label</code>, <code>group</code>, <code>name</code>, <code>tag</code>, <code>description</code></td><td>Groups and tags the file names that the deployment does not have are created automatically. The rows are written into the system you picked.</td></tr>
+      <tr><td>Import talkgroups — Radio Reference style</td><td><code>Decimal</code>, <code>Hex</code>, <code>Alpha Tag</code>, <code>Mode</code>, <code>Description</code>, <code>Tag</code>, <code>Category</code></td><td>The style the list starts on. Groups and tags the file names that the deployment does not have are created automatically. The rows are written into the system you picked.</td></tr>
+      <tr><td>Import talkgroups — Trunk Recorder style</td><td><code>Decimal</code>, <code>Hex</code>, <code>Mode</code>, <code>Alpha Tag</code>, <code>Description</code>, <code>Tag</code>, <code>Category</code>, <code>Priority</code></td><td>The same import reads the file in Trunk Recorder's column order. Groups and tags the file names that the deployment does not have are created automatically. The rows are written into the system you picked.</td></tr>
       <tr><td>Import units</td><td><code>id</code>, <code>label</code></td><td>The units are written into the system you picked.</td></tr>
     </tbody>
   </table>
