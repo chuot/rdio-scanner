@@ -537,13 +537,32 @@ rdio-admin .rdio-admin-hold {
 }
 
 rdio-admin .rdio-admin-section-bar .rdio-button.save:not(:disabled),
-rdio-admin .rdio-admin-card.tools .rdio-button.save:not(:disabled) {
+rdio-admin .rdio-admin-card.tools .rdio-button.save:not(:disabled),
+rdio-admin .rdio-admin-card.tools .rdio-button-mini.import:not(:disabled) {
   background: var(--rdio-accent);
 }
 
 rdio-admin .rdio-admin-section-bar .rdio-button.save:hover:not(:disabled),
-rdio-admin .rdio-admin-card.tools .rdio-button.save:hover:not(:disabled) {
+rdio-admin .rdio-admin-card.tools .rdio-button.save:hover:not(:disabled),
+rdio-admin .rdio-admin-card.tools .rdio-button-mini.import:hover:not(:disabled) {
   background: var(--rdio-accent-dark);
+}
+
+/* Dark ink on every coloured button fill. The theme's light foreground fails the
+   4.5:1 floor on both coloured fills — measured at 2.78:1 and 4.11:1 on the green,
+   normal and hover, and 3.68:1 and 3.21:1 on the red. Black clears every one of
+   them: 7.56:1 on the green, 5.11:1 on the hover green — the worst pair — 5.70:1
+   on the red, and 6.55:1 on the hover red. The theme carries no dark ink token —
+   the nearest, --rdio-background, measures 4.06:1 on the hover green — so the
+   value sits here as a raw rgb() the way the skip link's does. Disabled buttons
+   keep the theme's ink: WCAG exempts the disabled control, and the operator never
+   acts on it. */
+
+rdio-admin .rdio-button.save:not(:disabled),
+rdio-admin .rdio-button-mini.import:not(:disabled),
+rdio-admin .rdio-button.warn:not(:disabled),
+rdio-admin .rdio-button-mini.warn:not(:disabled) {
+  color: rgb(0, 0, 0);
 }
 
 /* --- todos banner ------------------------------------------------------------------ */

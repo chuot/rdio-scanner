@@ -158,3 +158,15 @@ test('blacklisting a talkgroup in a section the page will not save stores nothin
   assert.ok(message.includes('Tag is required'),
     `the Blacklist action did not name the fields that must be fixed, it said "${message}"`);
 });
+
+// The red fill is the warn class's, and the class travels with the button from its first render.
+
+test('the Blacklist talkgroup button carries the warn class that carries the red fill', () => {
+  seed();
+
+  const button = blacklistButton(talkgroupsSection());
+
+  assert.ok(button, 'the talkgroups section rendered no Blacklist talkgroup button');
+  assert.ok(button.className.split(/\s+/).includes('warn'),
+    `the Blacklist talkgroup button does not carry the warn class, its classes are "${button.className}"`);
+});

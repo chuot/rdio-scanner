@@ -273,7 +273,7 @@ function talkgroupRow(component, talkgroup, index, rows) {
   if (talkgroup.id) {
     const blacklist = document.createElement('button');
     blacklist.type = 'button';
-    blacklist.className = 'rdio-button-mini blacklist';
+    blacklist.className = 'rdio-button-mini blacklist warn';
     blacklist.textContent = 'Blacklist talkgroup';
     blacklist.addEventListener('click', async () => {
       // the Blacklist click stores both halves at once: the row goes away
