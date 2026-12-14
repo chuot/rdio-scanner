@@ -474,9 +474,19 @@ globalThis.window = {
 };
 
 // The socket adapter opens one of these the moment the context is built. Nothing arrives, and
-// nothing is sent: a component test drives the component, not the server.
+// nothing is sent: a component test drives the component, not the server. The engines reject an
+// address carrying a fragment identifier at construction; the shim answers the way they do, so a
+// test that builds such an address reads the defect instead of a silent pass.
 globalThis.WebSocket = class {
   constructor(url) {
+    const fragment = url.indexOf('#');
+
+    if (fragment !== -1) {
+      throw new SyntaxError(
+        `Failed to construct 'WebSocket': The URL contains a fragment identifier ('${url.slice(fragment + 1)}'). Fragment identifiers are not allowed in WebSocket URLs.`,
+      );
+    }
+
     this.url = url;
     this.sent = [];
   }

@@ -56,7 +56,7 @@ class RdioApp extends HTMLElement {
         </div>
         <div class="scroll"><rdio-select-panel></rdio-select-panel></div>
       </aside>
-      <main id="content" aria-labelledby="rdio-app-heading">
+      <main id="content" tabindex="-1" aria-labelledby="rdio-app-heading">
         <h1 id="rdio-app-heading" class="rdio-visually-hidden">Rdio Scanner</h1>
         <rdio-live-region></rdio-live-region>
         <section class="content">
