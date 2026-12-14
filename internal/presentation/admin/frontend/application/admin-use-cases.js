@@ -22,6 +22,7 @@
 
 import { computeTodos } from '../domain/todos.js';
 import { normalizeDirwatchRow } from '../domain/dirwatch.js';
+import { importTalkgroups, importUnits } from '../domain/csv-import.js';
 import { blacklistsTextInvalid } from '../domain/systems-validation.js';
 import { mcpSettingsInvalid } from '../domain/mcp-settings.js';
 import { appendBlacklistsEntry } from '../domain/blacklists.js';
@@ -590,6 +591,64 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
     setBlacklistsWorking(systemId, appendBlacklistsEntry(current?.working, talkgroupRef));
   }
 
+  // The Tools CSV import applies itself: the groups and tags the CSV introduces
+  // go to their section endpoints first — the talkgroups reference them — then
+  // the merged list, the rows the system holds plus the imported rows, goes to
+  // the target level's endpoint. A working copy holding unsaved edits that the
+  // import would overwrite refuses it: the merged list is built from what the
+  // server holds, and the re-seed after the save would discard the rest.
+  async function importCsv(kind, systemId, rows) {
+    const level = kind === 'talkgroups' ? 'talkgroups' : 'units';
+
+    const held = (slice) => {
+      const current = store.getState()[slice];
+
+      return current && (current.dirty || current.invalid || current.conflict);
+    };
+
+    const pending = [];
+
+    if (kind === 'talkgroups') {
+      if (held(sliceKey('groups'))) pending.push('groups');
+      if (held(sliceKey('tags'))) pending.push('tags');
+    }
+
+    if (held(subSliceKey(level, systemId))) pending.push(level);
+
+    if (pending.length > 0) return { applied: false, pending };
+
+    const config = store.getState().config;
+    const system = (config?.systems ?? []).find((s) => s.id === systemId);
+
+    const imported = kind === 'talkgroups' ? importTalkgroups(config, system, rows) : importUnits(config, system, rows);
+
+    const stored = [];
+
+    if (kind === 'talkgroups') {
+      for (const name of ['groups', 'tags']) {
+        try {
+          updateSectionAndConfig(name, await api.saveSection(name, imported[name]));
+
+          stored.push(name);
+        } catch {
+          // 401 already ended the session; 400/417 leave the later stages unsent.
+          return { applied: false, stage: name, stored };
+        }
+      }
+    }
+
+    const merged = imported.systems.find((s) => s.id === systemId)[level];
+
+    try {
+      // the level request names no blacklist: the stored text is left alone.
+      updateSubSectionAndConfig(level, systemId, await api.saveSubSection(systemId, level, serializeSubSection(level, merged)));
+    } catch {
+      return { applied: false, stage: level, stored };
+    }
+
+    return { applied: true };
+  }
+
   async function changePassword(currentPassword, newPassword) {
     try {
       const res = await api.changePassword(currentPassword, newPassword);
@@ -619,6 +678,7 @@ export function createAdminUseCases({ api, storage, createSocket, store }) {
     setSubSectionInvalid,
     setBlacklistsWorking,
     blacklistTalkgroup,
+    importCsv,
     saveSubSection,
     reloadSubSection,
     discardSubSection,
