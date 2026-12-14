@@ -24,14 +24,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"rdio-scanner/internal/infrastructure/ffmpeg/bundle"
 )
 
 // thirdPartyLicencesFile is the generated file at the repository root: every
-// third party the shipped artifacts are made with, and the full text of each
-// one's licence. It is checked in the way a source file is checked in — the
-// generator writes it, the owner commits it — and a release refuses a copy
-// that has drifted from the dependency graph.
-const thirdPartyLicencesFile = "THIRD-PARTY-LICENSES.txt"
+// third-party licence the shipped artifacts depend on, the embedded ffmpeg's
+// included, and the full text of each one's licence. It is checked in the way
+// a source file is checked in — the generator writes it, the owner commits it
+// — and a release refuses a copy that has drifted from the dependency graph.
+const thirdPartyLicencesFile = "LICENSES.txt"
 
 // theLicencesRunCommand is the one command that writes the file, named by
 // every refusal that meets a drift or a missing copy.
@@ -63,18 +65,19 @@ type linkedModule struct {
 // matches decide, so the reading is deterministic.
 var theLicencePatterns = []string{"LICENSE*", "LICENCE*", "COPYING*", "license*"}
 
-// thirdPartyLicences is every third party the shipped artifacts are made
-// with: every Go module any release target links into the server binary —
-// the union across the matrix, wider than the host's own build — and the npm
-// package the frontend applications build with. The entries come back sorted
-// by name, so the drift check compares content, never coincidence.
+// thirdPartyLicences is every licence the shipped artifacts depend on: the
+// ffmpeg the server binary embeds, every Go module any release target links
+// into the server binary — the union across the matrix, wider than the host's
+// own build — and the npm package the frontend applications build with. The
+// entries come back sorted by name, so the drift check compares content,
+// never coincidence.
 func thirdPartyLicences(repo string) ([]licenceEntry, error) {
 	linked, err := theLinkedModules(repo)
 	if err != nil {
 		return nil, err
 	}
 
-	entries := make([]licenceEntry, 0, len(linked)+1)
+	entries := make([]licenceEntry, 0, len(linked)+2)
 
 	for _, m := range linked {
 		entry, err := licenceEntryFor(m)
@@ -91,6 +94,7 @@ func thirdPartyLicences(repo string) ([]licenceEntry, error) {
 	}
 
 	entries = append(entries, esbuild)
+	entries = append(entries, theFfmpegEntry())
 
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].name < entries[j].name
@@ -307,18 +311,47 @@ func theEsbuildEntry(repo string) (licenceEntry, error) {
 	}, nil
 }
 
+// theFfmpegCopyrightNotice is the copyright notice the ffmpeg entry carries:
+// the line the FFmpeg sources themselves carry. The LGPL text is the Free
+// Software Foundation's and names no author line of its own, so the entry
+// takes the notice the FFmpeg project carries.
+const theFfmpegCopyrightNotice = "Copyright (c) the FFmpeg developers"
+
+// theFfmpegEntry is the licence the server binary embeds: ffmpeg, at the
+// version the bundle manifest pins, under the licence text the build tool
+// embeds — the pinned release's own COPYING.LGPLv2.1, byte for byte. The
+// entry takes its place beside the module and package entries, sorted with
+// them by name.
+func theFfmpegEntry() licenceEntry {
+	return licenceEntry{
+		name:    "ffmpeg",
+		version: bundle.ReadManifest().FFmpeg,
+		notice:  theFfmpegCopyrightNotice,
+		text:    string(theLicenceTextTheArchiveCarries),
+	}
+}
+
+// theEntryRule separates one entry of the generated file from the next: a
+// line of 78 = characters, the wrap width the file's header and the licence
+// texts use, so the rule spans the document without forcing a horizontal
+// scroll. It is written before every entry's name-and-version header — the
+// first entry included, so the header block is separated from the entries
+// too — and no rule closes the last entry.
+var theEntryRule = strings.Repeat("=", 78)
+
 // theThirdPartyLicencesText renders the file: a header naming what the file
 // covers and what travels beside it, then one entry per package — the name
-// and version, the copyright notice, and the full text. The entries arrive
-// sorted, and the rendering of a sorted set is deterministic, so the drift
-// check compares content, never coincidence.
+// and version, the copyright notice, and the full text — each preceded by the
+// rule that separates it from what came before. The entries arrive sorted,
+// and the rendering of a sorted set is deterministic, so the drift check
+// compares content, never coincidence.
 func theThirdPartyLicencesText(entries []licenceEntry) string {
 	var text strings.Builder
 
 	text.WriteString(theThirdPartyLicencesHeader(len(releaseTargets)))
 
 	for _, entry := range entries {
-		text.WriteString("\n# " + entry.name + " " + entry.version + "\n")
+		text.WriteString("\n" + theEntryRule + "\n# " + entry.name + " " + entry.version + "\n")
 
 		if entry.notice != "" {
 			text.WriteString(entry.notice + "\n")
@@ -336,7 +369,8 @@ func theThirdPartyLicencesText(entries []licenceEntry) string {
 }
 
 // theThirdPartyLicencesHeader is the file's opening: the project's own
-// licence and ffmpeg's, where their texts travel instead of this file's, the
+// licence, where its text travels instead of this file's, the ffmpeg entry
+// this file carries and the record the release archive carries beside it, the
 // note about the Go distribution, and the shape of what follows.
 func theThirdPartyLicencesHeader(platforms int) string {
 	var text strings.Builder
@@ -347,21 +381,22 @@ func theThirdPartyLicencesHeader(platforms int) string {
 		"License, version 3. That licence's full text travels in the LICENSE file at the\n" +
 		"root of this repository, and this file does not repeat it.\n\n")
 
-	text.WriteString("The server binary bundles ffmpeg, copyright the FFmpeg developers, used\n" +
-		"under the GNU Lesser General Public License version 2.1. That licence's full\n" +
-		"text travels in the FFMPEG.txt file every release archive carries, and in this\n" +
-		"repository at cmd/build/licences/COPYING.LGPLv2.1. This file does not repeat\n" +
-		"it either.\n\n")
+	text.WriteString("The server binary embeds ffmpeg, copyright the FFmpeg developers, used\n" +
+		"under the GNU Lesser General Public License version 2.1. The entry below carries\n" +
+		"that licence's full text, byte for byte the COPYING.LGPLv2.1 the pinned release\n" +
+		"itself carries. The FFMPEG.txt file every release archive carries beside this one\n" +
+		"is the record of how the embedded pair was built, adopted, and proved.\n\n")
 
 	text.WriteString("The Go distribution the server is compiled with carries a BSD-style\n" +
 		"licence; its text travels with the Go distribution itself, at\n" +
 		"https://go.dev/LICENSE.\n\n")
 
 	text.WriteString(fmt.Sprintf(
-		"What follows is every third-party package the shipped artifacts are made with,\n"+
-			"sorted by name: every Go module the %d platforms this project releases link into\n"+
-			"the server binary — the union across them, wider than any one machine's build —\n"+
-			"and the npm package the frontend applications build with, whose entry covers the\n"+
+		"What follows is every third-party licence the shipped artifacts are made with,\n"+
+			"the ffmpeg one included, sorted by name: the ffmpeg the server binary embeds,\n"+
+			"every Go module the %d platforms this project releases link into the server\n"+
+			"binary — the union across them, wider than any one machine's build — and the\n"+
+			"npm package the frontend applications build with, whose entry covers the\n"+
 			"platform binaries it installs beside it. Each entry names the package, the\n"+
 			"version the build resolves, the copyright notice its licence carries, and the\n"+
 			"full text of its licence.\n\n",

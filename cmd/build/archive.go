@@ -137,8 +137,8 @@ const guideSource = "admin-guide.html"
 const listenerGuideSource = "user-guide.html"
 
 // archiveFiles reads what a target's archive carries: the program the run wrote,
-// the two guides, the checked-in third-party licences file, and the licence of
-// the ffmpeg the binary embeds. The program comes from the path this run wrote
+// the two guides, the checked-in licences file, and the notice of the ffmpeg
+// the binary embeds. The program comes from the path this run wrote
 // it to, never a path of its own. Each document is read from the path the
 // repository holds it at and entered under its own name, so the archive's entry
 // header carries no directory a reader is handed on the way to the file.
@@ -168,7 +168,7 @@ func archiveFiles(repo string, tr releaseTarget, output string) ([]archiveFile, 
 		return nil, fmt.Errorf("the release has no %s for %s: %w", listenerGuidePath, tr.targetWord(), err)
 	}
 
-	// The third-party licences file is read from the repository root the way
+	// The licences file is read from the repository root the way
 	// the guides are read: the archive carries the bytes the tree holds, and
 	// the check that they are the generated ones runs before the build, not
 	// here.
